@@ -21,7 +21,6 @@ use hudhook::{
 };
 
 mod blessings;
-mod skill_elements;
 mod crash_trace;
 mod crash_guard;
 mod tears;

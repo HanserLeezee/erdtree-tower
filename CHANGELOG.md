@@ -1,5 +1,15 @@
 # 更新记录
 
+## 2026-11-28 战技元素锁改为在词条生成器中处理
+
+- **亵渎圣剑、蕾拉娜的对剑等 12 把「战技只乘原版某一种元素」的武器，高级词条不再换元素**（`scene-builder/AdvancedAffixAssets.cs`、`scene-builder/AffixQualityAssets.cs`、`scene-assets/regulation.bin`、`scene-assets/affix-v2-details.tsv`、`scene-assets/affix-v2-audit.tsv`）：新增 `SkillElementLocked` 名单（亵渎圣剑、黄金律法大剑、玛莉卡的石槌、吞世权杖、家族头连枷、罗泽司的斧、尊腐骑士矛、死亡仪式矛、罗蕾塔的战镰、接肢飞龙、夜与火之剑、蕾拉娜的对剑），生成器与 `affix-quality-patch` 对这些武器固定按原版物理/元素比例出攻击力。已用 `affix-quality-patch` 重写现有 83 个变体（其余参数逐字节不变，重复运行 0 改动），奖励详情里的基础攻击力同步更新。战技伤害回到原版比例，装备说明里的攻击构成也与实际一致。
+- **联机领奖被游戏当场拒收时不再中断整队**（`native/src/items.rs`、`native/src/runtime.rs`）：例如联机领取漆黑砥石刀时游戏提示背包已满、物品没有到账，原先会按「领奖中断」停止同步并要求返回大赐福。现在同一帧确认物品没有进入背包或仓库时，撤销领奖记录、保留奖励页，玩家可以改选其他奖励；同时写出 `REWARD_NOT_DELIVERED` 诊断（物品在普通 / 单机重要物品 / 联机重要物品列表里的数量与各列表占用）。
+- **死亡后强退留下的已结算进度不再卡住大赐福**（`native/src/hub.rs`、`src/lib.rs`）：进度文件校验失败时，若能确认这局已经结束（文件阶段为倒下 / 登顶，或 `tower-runs.jsonl` 已有同一种子的结算），自动改名为 `*.settled-invalid-N.json` 备份并按没有存档处理；无法确认的仍报错，不会误清进行中的旅程。
+- **营地、商店里召唤骨灰（打木桩试伤害）收回后骨灰不再消失**（`native/src/spirits/refund.rs`、`native/src/runtime.rs`）：这类房间没有胜利结算，原先召唤用掉的骨灰永远拿不回来。现在本机召唤物全部离场后，把这期间真正出场过的召唤按原数退还（任何职业），之后再召唤会继续记账；日志记 `ASH_GROUP practice refunds=…`。
+- **修复无尽模式联机事件房（宝箱守卫等）报「战斗实体跨幕配置错误」后卡死**（`native/src/enemies.rs`）：第 4 幕起每一波守卫各自从第 1～3 幕怪池随机抽取，联机按波次累加分配地图实体时，因要求整组同幕而直接报错，守卫不出现、传送门不打开、无法暂退。事件房本就为三幕都预置了实体，现取消同幕限制，槽位改按「来源幕 + 怪物」分开计数；新增测试覆盖无尽第 4～12 幕各事件房三波守卫的累加分配。
+- **事件守卫兜底：守卫建不起来时不再卡死房间**（`native/src/runtime.rs`）：联机下这一波守卫生成失败，或 90 秒仍未全员加载，改为本波按「无敌人」结算（各人报告就绪、房主直接结算），传送门照常打开；单人下守卫参数缺失、刷怪超时或中途丢失时，同样撤掉这一波并放行，不发胜利奖励。日志分别记 `PARTY_GUARD_FALLBACK`、`SOLO_GUARD_FALLBACK`。
+- **移除 PR #29 的运行时补丁 `native/src/skill_elements.rs`**：它在游戏读入参数后按原版比例重分配同一批武器的攻击力，现已由生成器直接产出正确数值，不再需要改内存。`SkillDamageFixAssets` 中补齐元素倍率通道的部分对这些武器已变为无效但无害，罗蕾塔的斩击全武器兜底保留。
+
 ## 2026-11-23 弓箭流派余烬、无缝联机 Boss 血量缩放修复与奖励优化
 
 - **修复篝火营地补瓶与强化石的 4 处缺陷，并统一 PS 5.1 / PS 7 兼容细节**（`src/lib.rs`、`native/src/flasks.rs`、`native/src/native_talk.rs`、`native/src/rooms.rs`、`native/src/runtime.rs`、`distribution/manual-network/`、`distribution/Tower-Network.ps1`、`distribution/启动崩溃诊断.cmd`、`distribution/AssetDiagnose/Diagnose-Resources.ps1`）：

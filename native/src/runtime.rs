@@ -246,7 +246,8 @@ struct Pending {
     stall: Option<Instant>,
     godskin_pace:GodskinPace,
 }
-struct PartyScene {run:Run,block:i32,wave:u8,started:Instant,guards:Option<super::map_guards::Guards>,hunt:Option<super::map_scarabs::Hunt>}
+/// skipped：这一波守卫建不起来或迟迟加载不全时记下波次，按「无敌人」直接结算（兜底，房间不再卡死）
+struct PartyScene {run:Run,block:i32,wave:u8,started:Instant,guards:Option<super::map_guards::Guards>,hunt:Option<super::map_scarabs::Hunt>,skipped:Option<u8>}
 impl PartyScene {
     fn retire(&self,world:&mut WorldChrMan) {
         if let Some(guards)=&self.guards {guards.retire();}
@@ -313,17 +314,32 @@ fn tick_party_scene(state:&mut Runtime,world:&mut WorldChrMan,game:&GameMan)->Re
         link.event.applied=Some(job.wave);state.view.shared_event=false;return Ok(());
     }
     if game.warp_requested||world.main_player.as_ref().is_none_or(|p|i32::from(p.current_block_id)!=scene.block){return Ok(());}
-    if scene.guards.is_none(){
+    if scene.guards.is_none()&&scene.skipped!=Some(job.wave){
         let layer=scene.run.nodes[id].layer*11/(scene.run.floors()-1);
-        let guards=if survival {
-            super::map_guards::Guards::new(super::enemies::survival_roster(scene.run.seed,id,layer,scene.run.act))?
+        let built=if survival {
+            super::map_guards::Guards::new(super::enemies::survival_roster(scene.run.seed,id,layer,scene.run.act))
         }else{
             let altar=scene.run.altar(id);
             let roster=|s|super::enemies::event_roster(scene.run.seed,id,layer,scene.run.act,altar,s);
             let earlier=(0..if altar {0} else {slot}).flat_map(roster).collect::<Vec<_>>();
-            super::map_guards::Guards::after(&earlier,roster(slot))?
+            super::map_guards::Guards::after(&earlier,roster(slot))
         };
-        scene.guards=Some(guards);
+        match built {
+            Ok(guards)=>scene.guards=Some(guards),
+            Err(error)=>{
+                super::log(format!("PARTY_GUARD_FALLBACK wave={} build failed: {error}; settling this wave without enemies",job.wave));
+                scene.skipped=Some(job.wave);
+                guard_notice(&mut state.view,"事件守卫生成失败，本波已跳过，可直接从传送门离开。");
+            },
+        }
+    }
+    // 兜底：这一波按「无敌人」处理——本机报告就绪，房主等全员就绪后直接结算，传送门照常打开
+    if scene.skipped==Some(job.wave) {
+        if let Some(guards)=scene.guards.take() {guards.retire();}
+        if survival {super::custom_event_ui::set_survival_hud(None);}
+        link.event.bound=Some(job.wave);
+        if link.host()&&link.event.done.is_none()&&link.gate.event_bound(job.wave) {link.event_result(job.wave,0)?;}
+        return Ok(());
     }
     let guards=scene.guards.as_mut().unwrap();
     guards.prepare(world)?;
@@ -350,7 +366,10 @@ fn tick_party_scene(state:&mut Runtime,world:&mut WorldChrMan,game:&GameMan)->Re
     if link.host()&&(defeated||survived)&&link.gate.event_bound(job.wave){link.event_result(job.wave,0)?;}
     if !link.event.hunting&&scene.started.elapsed()>Duration::from_secs(90){
         if survival {super::custom_event_ui::set_survival_hud(None);}
-        guards.retire();return Err("事件守卫未能全员加载，已停止激活；请双方更新同一补丁后重新组队".into());
+        // 兜底：90 秒仍未全员加载就不再等，这一波按「无敌人」结算，不让房间卡死
+        super::log(format!("PARTY_GUARD_FALLBACK wave={} guards not loaded on every member after 90s; settling without enemies",job.wave));
+        scene.skipped=Some(job.wave);
+        guard_notice(&mut state.view,"事件守卫未能全员加载，本波已跳过，可直接从传送门离开。");
     }
     Ok(())
 }
@@ -737,6 +756,10 @@ pub(super) fn record_checked(run: &Run)->Result<(),String> {
     })
 }
 
+/// 守卫兜底提示：场景借用期间不能调用 report，直接写界面状态
+fn guard_notice(view:&mut View,message:&str) {
+    if view.status!=message {view.status=message.to_string();view.prompt=view.prompt.wrapping_add(1);}
+}
 fn report(state: &mut Runtime, message: impl Into<String>) {
     let message = message.into();
     if state.view.status == message {
@@ -1965,7 +1988,6 @@ fn tick_locked() {
     }
     // 内置死亡不掉卢恩（祭品树枝的效果常驻）、清理南瓜头遗留旗帜摆件参数、修正山妖骨灰 AI 参数，并兜底抑制龙王平台原版 c4520 游离苏醒
     super::enemies::disable_lingering_props();
-    super::skill_elements::apply_once();
     super::spirits::repair_custom_spirit_ai();
     super::enemies::suppress_stray_dragonlord(world);
     if let Some(player)=world.main_player.as_mut().filter(|_|!game.warp_requested) {super::keep_runes::tick(&mut player.chr_ins);}
@@ -2469,6 +2491,12 @@ fn tick_locked() {
         state.ash_tracking=false;
     }
     if ash_context||(!ash_owner_alive&&ash_journey&&state.ash_tracking) {super::spirits::refund::observe(world);}
+    // 营地、商店等没有战斗的房间里召出骨灰（打木桩试伤害）：没有胜利结算，召唤物全部离场后把用掉的骨灰原数退还
+    if !ash_fighting&&service_preparing&&ash_owner_alive&&state.ash_tracking&&state.ash_guard.is_none()
+        &&!super::spirits::has_local_groups(world) {
+        let plan=super::spirits::refund::practice_settle(world);
+        if !plan.is_empty(){state.ash_refunds=plan;state.ash_guard=Some(Instant::now());}
+    }
     if ash_journey {
         let losses=super::spirits::refund::take_losses();
         if !losses.is_empty(){
@@ -3130,6 +3158,15 @@ fn tick_locked() {
         if result.is_ok()&&state.material_award.is_some(){state.view.busy=true;return;}
         let result=result.and_then(|_|if journaled&&award_path().is_ok_and(|p|p.exists()) {finish_party_award()}else{Ok(())});
         if let Err(error) = result {
+            // 游戏当场拒收奖励（同一帧核对背包与仓库都没有增加，例如重要物品已满）：物品没有发出、旅程也没有推进，
+            // 撤销领奖记录让玩家改选，而不是把整队联机停掉
+            let refused=error.starts_with(super::items::NOT_DELIVERED)&&matches!(action,Action::Claim(_));
+            if journaled&&refused&&award_path().is_ok_and(|p|p.exists()) {
+                match finish_party_award() {
+                    Ok(())=>super::log(format!("PARTY_AWARD rolled back after refused reward: {error}")),
+                    Err(e)=>state.party.as_mut().unwrap().stop(format!("奖励执行中断，已停止重发：{e}")),
+                }
+            }
             if journaled&&award_path().is_ok_and(|p|p.exists()) {state.party.as_mut().unwrap().stop(format!("奖励执行中断，已停止重发：{error}"));}
             state.view.busy = false;
             report(&mut state, error);
@@ -5018,7 +5055,15 @@ fn tick_regional_event(state:&mut Runtime,world:&mut WorldChrMan,room:&mut super
             let slot=run.regional_event.guard_slot.unwrap_or(0);
             let roster=super::enemies::event_roster(run.seed,room.node,run.nodes[room.node].layer*11/(run.floors()-1),run.act,altar,slot);
             let params=unsafe {SoloParamRepository::instance()}.map_err(|_|"怪物参数未加载")?;
-            if roster.iter().any(|e|params.get::<NpcParam>(e.npc as u32).is_none()||params.get::<NpcThinkParam>(e.think).is_none()) {return Err("事件守卫参数缺失".into());}
+            if roster.iter().any(|e|params.get::<NpcParam>(e.npc as u32).is_none()||params.get::<NpcThinkParam>(e.think).is_none()) {
+                // 兜底：守卫参数缺失时不再卡在房间里，这一波按「无敌人」放行
+                super::log("SOLO_GUARD_FALLBACK guard params missing; releasing the room without enemies");
+                state.event_start=None;
+                let run=state.view.run.as_mut().unwrap();run.regional_event.guards=false;run.regional_event.guard_slot=None;record(run);
+                set_flag(45010942,false)?;set_flag(45010995,true)?;
+                room.view.message="事件守卫生成失败，本波已跳过，可以继续探索或使用传送门离开。".into();
+                return Ok(());
+            }
             state.pending=Some(Pending {
                 entity_base:None,networked:false,all_at_once:false,
                 spirits:Default::default(),foes:roster.into_iter().map(|spec|Foe{spec,fight:Encounter::default(),requested:None,entity_address:None,respawn:None,spawn_gap:Default::default(),grace:None,graced:false,spawn_protection:Default::default(),spawn_check:Default::default()}).collect(),
@@ -5040,7 +5085,15 @@ fn tick_regional_event(state:&mut Runtime,world:&mut WorldChrMan,room:&mut super
                 set_flag(45010942,false)?;set_flag(45010995,true)?;
                 room.view.message="守卫已击败，可以继续探索或使用传送门离开。".into();
             }
-            Outcome::SpawnTimedOut|Outcome::LostEntity => return Err("事件守卫加载异常，请退出重进；已开宝箱和奖励不会重置。".into()),
+            Outcome::SpawnTimedOut|Outcome::LostEntity => {
+                // 兜底：守卫刷不出来或中途丢失时，撤掉这一波并放行，房间不再卡死（不发胜利奖励）
+                super::log(format!("SOLO_GUARD_FALLBACK guard outcome {outcome:?}; retiring the wave and releasing the room"));
+                if let Some(pending)=state.pending.take() {retire_group(&pending,world);}
+                state.event_start=None;state.view.enemy_hp=None;
+                let run=state.view.run.as_mut().unwrap();run.regional_event.guards=false;run.regional_event.guard_slot=None;record(run);
+                set_flag(45010942,false)?;set_flag(45010995,true)?;
+                room.view.message="事件守卫加载异常，本波已跳过，可以继续探索或使用传送门离开。".into();
+            }
             _=>room.view.message="击败事件守卫后，传送门才会重新开放。".into(),
         }
         return Ok(());
@@ -6117,7 +6170,7 @@ fn request_travel_with(
             if !eligible {next.regional_event.locked=false;}
         }
         if kind==erdtree_tower::NodeKind::Event&&state.party.is_some() {
-            state.party_scene=Some(PartyScene{run:next.clone(),block:room.block,wave:0,started:Instant::now(),guards:None,hunt:None});
+            state.party_scene=Some(PartyScene{run:next.clone(),block:room.block,wave:0,started:Instant::now(),guards:None,hunt:None,skipped:None});
             if state.party.as_ref().unwrap().host(){state.party.as_mut().unwrap().gate.begin_events()?;}
         }
         super::spirits::prepare_warp(world,"travel_room");
