@@ -51,6 +51,41 @@ pub fn has_local_groups(world:&WorldChrMan)->bool {
     world.summon_buddy_manager.groups.iter().filter(|pair|pair.first==owner)
         .flat_map(|pair|pair.second.iter()).any(|group|!group.is_remote)
 }
+/// 单人传送前等本机骨灰离场：原先在发起传送的同一帧、从 mod 任务里直接调用原生清除，骨灰还在淡出（离场倒计时没走完）时
+/// 会和切图撞车闪退（日志停在 `ASH_DISMISS pre-warp` 之后）。现在先把清除交给召唤管理器自己的阶段执行（与淡出后兜底清除同一条路径），
+/// 等本机召唤组全部消失再传送；最多等 3 秒，超时按原流程继续。返回 true 表示这一帧先不要传送。
+/// (开始等待, 最近一次检查)
+static WARP_HOLD:Mutex<Option<(std::time::Instant,std::time::Instant)>>=Mutex::new(None);
+/// 待在召唤管理器阶段执行的本机清除（角色事件编号；-1 表示没有）
+static CLEAR_REQUEST:std::sync::atomic::AtomicI32=std::sync::atomic::AtomicI32::new(-1);
+const WARP_HOLD_LIMIT:std::time::Duration=std::time::Duration::from_secs(3);
+fn hold_due(started:Option<std::time::Instant>,now:std::time::Instant,groups:bool)->bool {
+    groups&&started.is_none_or(|t|now.saturating_duration_since(t)<WARP_HOLD_LIMIT)
+}
+pub fn hold_warp(world:&mut WorldChrMan)->bool {
+    if super::runtime::in_party() {return false;}
+    let Ok(mut hold)=WARP_HOLD.lock() else{return false;};
+    let groups=has_local_groups(world);
+    let now=std::time::Instant::now();
+    // 上一次等待没走完就被打断（超过半秒没再检查）时，这一次从头计时
+    if let Some((_,last))=*hold&&now.saturating_duration_since(last)>std::time::Duration::from_millis(500) {*hold=None;}
+    if let Some((_,last))=hold.as_mut(){*last=now;}
+    if !hold_due(hold.map(|(started,_)|started),now,groups) {
+        if let Some((started,_))=hold.take() {
+            crate::log(format!("ASH_DISMISS warp hold released after {:.2}s groups_left={groups}",now.saturating_duration_since(started).as_secs_f32()));
+        }
+        return false;
+    }
+    if hold.is_none() {
+        *hold=Some((now,now));
+        world.summon_buddy_manager.disappear_requested=true;
+        if REPLACE_READY.load(Ordering::Acquire)&&let Some(owner)=world.main_player.as_ref().map(|p|unsafe {p.player_game_data.as_ref()}.character_event_id as i32) {
+            CLEAR_REQUEST.store(owner,Ordering::Release);
+        }
+        crate::log("ASH_DISMISS warp hold: local summons still present; clearing in the summon-manager phase before warping");
+    }
+    true
+}
 /// 切图 / 传送门 / 暂退前记录场上残留的本机与远程骨灰，并立即清理本机残留召唤组，避免地图卸载与骨灰销毁撞车。
 pub fn log_remaining(world:&WorldChrMan,reason:&str) {
     let entries:Vec<_>=world.summon_buddy_manager.groups.iter().flat_map(|pair| {
@@ -242,6 +277,10 @@ unsafe extern "C" fn clear_frame(manager:*mut u8) {
         return;
     }
     unsafe {fade::tick(manager);}
+    let requested=CLEAR_REQUEST.swap(-1,Ordering::AcqRel);
+    if requested>=0&&REPLACE_READY.load(Ordering::Acquire) {
+        unsafe {dismissal::clear_local_now(manager,requested,REPLACE_ORIGINAL.load(Ordering::Acquire));}
+    }
     if REPLACE_READY.load(Ordering::Acquire) {unsafe {dismissal::tick(manager,REPLACE_ORIGINAL.load(Ordering::Acquire));}}
     if !ACTIVE.load(Ordering::Acquire)||BOUND.load(Ordering::Acquire)!=manager as usize {return;}
     // 双生的灵唤铃 / 召唤师「群灵」：允许继续召唤时，在这一阶段的使用检查里清掉残留的“有存活召唤物”标记
@@ -503,6 +542,16 @@ pub fn repair_custom_spirit_ai() {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn solo_warp_waits_for_local_summons_at_most_three_seconds() {
+        use super::{hold_due,WARP_HOLD_LIMIT};
+        let now=std::time::Instant::now();
+        assert!(hold_due(None,now,true),"summons still out: hold the first frame");
+        assert!(hold_due(Some(now),now+std::time::Duration::from_millis(2900),true));
+        assert!(!hold_due(Some(now),now+WARP_HOLD_LIMIT,true),"give up after the limit and warp as before");
+        assert!(!hold_due(Some(now),now+std::time::Duration::from_millis(100),false),"warp as soon as they are gone");
+        assert!(!hold_due(None,now,false));
+    }
     #[test]
     fn custom_spirits_get_their_source_animation_set_back() {
         let sources=super::custom_spirit_sources();

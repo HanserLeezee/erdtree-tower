@@ -870,7 +870,7 @@ fn apply_party_order(state:&mut Runtime,world:&mut WorldChrMan,game:&mut GameMan
     }
     if !state.party.as_mut().unwrap().accept(&order)?{return Ok(());}
     match order {
-        Order::SkipNode{target,..}=>{state.skip_target=Some(target);state.command=None;Ok(())},
+        Order::SkipNode{target,..}=>{super::log(format!("SKIP_SYNC received node={} rewards={}",target.node,target.rewards));state.skip_target=Some(target);state.command=None;Ok(())},
         Order::BossTest{test,..}=>begin_boss_test(state,world,game,test),
         Order::EventTest{draw,..}=>begin_event_test(state,world,game,draw),
         Order::MausoleumOpen{..}=>{
@@ -1910,7 +1910,12 @@ fn tick_clock(state:&Runtime) {
     let owner=state.identity.or_else(||state.hub.as_ref().map(|h|h.owner));
     let active=state.view.run.as_ref().filter(|r|!matches!(r.phase,Phase::Won|Phase::Dead)
         && !state.hub.as_ref().is_some_and(|h|h.active) && PLAYER_READY.load(std::sync::atomic::Ordering::Relaxed));
-    let fight=active.and_then(|run|{
+    let fight=active.and_then(|run|current_fight(state,run));
+    super::run_clock::tick(owner.zip(active),fight);
+}
+/// 正在进行、敌人已经请求或出场的战斗：(节点, 第几场)；计时与「战斗中隐藏光环」共用
+fn current_fight(state:&Runtime,run:&Run)->Option<(usize,u64)> {
+    {
         let node=state.pending.as_ref().filter(|p|!p.completed && p.foes.iter().any(|f|f.requested.is_some()||f.fight.handle().is_some()))
             .and_then(|p|match p.next_run.phase {Phase::Combat{id}=>Some((id,0)),Phase::Node{id}=>Some((id,1+u64::from(run.regional_event.guard_slot.unwrap_or(0)))),_=>None});
         if node.is_some(){return node;}
@@ -1921,8 +1926,7 @@ fn tick_clock(state:&Runtime) {
                 && let Phase::Node{id}=scene.run.phase {return Some((id,1+u64::from(slot)));}
         }
         state.room.as_ref().filter(|r|r.hunter_defeated_at.is_none()&&r.hunter.as_ref().is_some_and(|g|g.spawn_requested())).map(|r|(r.node,4))
-    });
-    super::run_clock::tick(owner.zip(active),fight);
+    }
 }
 fn tick_locked() {
     super::star_stream::clear();
@@ -2008,8 +2012,14 @@ fn tick_locked() {
     if state.skip_target.is_some() {
         match apply_skip(&mut state,world,game) {
             Ok(true)=>{sync_action_guard(&mut state,world);return;},
-            Ok(false)=>{},
-            Err(error)=>{state.skip_target=None;report(&mut state,format!("跳过未完成：{error}"));},
+            Ok(false)=>{
+                // 跳过还在等前置条件：记下原因（同样内容不重复写），队员停在平台时能从日志看出卡在哪
+                let block=world.main_player.as_ref().map(|p|i32::from(p.current_block_id));
+                super::log_repeating(format!("SKIP waiting: host={:?} warp={} slot={} material={} handshake={} travel={} room={:?} block={block:?} reward_wait={} phase={:?}",
+                    state.party.as_ref().map(|p|p.host()),game.warp_requested,game.save_slot,state.material_award.is_some(),state.party_pending.is_some(),
+                    state.travel.is_some(),state.room.as_ref().map(|r|r.block),state.reward_wait.is_some(),state.view.run.as_ref().map(|r|&r.phase)));
+            },
+            Err(error)=>{super::log(format!("SKIP failed: {error}"));state.skip_target=None;report(&mut state,format!("跳过未完成：{error}"));},
         }
     }
     if game.save_slot>=0 && let Some(player)=world.main_player.as_ref() {
@@ -2389,10 +2399,11 @@ fn tick_locked() {
     } else if let Some(mut dummy)=state.dummy.take() {dummy.retire(world);state.view.dummy=None;}
     if practice {state.ember_practice.observe_practice_refill(world);}
     let contract_run=state.view.run.as_ref().filter(|_|state.hub.as_ref().is_some_and(|h|!h.active));
+    let aura_fighting=contract_run.is_some_and(|run|current_fight(&state,run).is_some());
     let spirit_alive=super::embers::living_spirit(world);
     let spirit_link=super::embers::linkable_spirit(world);
     let ember_state=if practice {&state.ember_practice}else{&state.ember_fight};
-    if let Some(player)=world.main_player.as_mut(){let greatshield_guard=super::embers::bulwark_guard(player);let light=super::contracts::light_load(unsafe {player.player_game_data.as_ref()});super::contracts::sync(&mut player.chr_ins,contract_run,light);super::elite::sync(&mut player.chr_ins,contract_run);super::passives::sync(&mut player.chr_ins,contract_run);super::auras::sync(&mut player.chr_ins);super::law::sync(&mut player.chr_ins,contract_run,state.law_fight.overtime());super::embers::sync(&mut player.chr_ins,contract_run,ember_state,spirit_alive,spirit_link,greatshield_guard);let data=player.player_game_data.as_ptr();if !game.warp_requested&&i32::from(player.current_block_id)!=-1&&state.hub.as_ref().is_none_or(|h|!h.active){super::card_affixes::observe(unsafe {&*data},super::native_talk::shop_menu_open(),super::native_talk::sell_menu_open());}super::starsurge::sync(&mut player.chr_ins,contract_run);super::weapon_glow::sync(&mut player.chr_ins,unsafe {&*data},super::weapon_glow::clock());super::affix_stack::sync(&mut player.chr_ins,unsafe {&*data});}
+    if let Some(player)=world.main_player.as_mut(){let greatshield_guard=super::embers::bulwark_guard(player);let light=super::contracts::light_load(unsafe {player.player_game_data.as_ref()});super::contracts::sync(&mut player.chr_ins,contract_run,light);super::elite::sync(&mut player.chr_ins,contract_run);super::passives::sync(&mut player.chr_ins,contract_run);super::auras::sync(&mut player.chr_ins,aura_fighting);super::law::sync(&mut player.chr_ins,contract_run,state.law_fight.overtime());super::embers::sync(&mut player.chr_ins,contract_run,ember_state,spirit_alive,spirit_link,greatshield_guard);let data=player.player_game_data.as_ptr();if !game.warp_requested&&i32::from(player.current_block_id)!=-1&&state.hub.as_ref().is_none_or(|h|!h.active){super::card_affixes::observe(unsafe {&*data},super::native_talk::shop_menu_open(),super::native_talk::sell_menu_open());}super::starsurge::sync(&mut player.chr_ins,contract_run);super::weapon_glow::sync(&mut player.chr_ins,unsafe {&*data},super::weapon_glow::clock());super::affix_stack::sync(&mut player.chr_ins,unsafe {&*data});}
     // 处决期间敌人不再无敌，我方照旧无敌（旅程进行中）
     super::throw_guard::sync(world,contract_run.is_some_and(|run|!matches!(run.phase,Phase::Dead|Phase::Won)));
     if let Some(player)=world.main_player.as_mut(){super::auras::countdown(&mut player.chr_ins,false);}
@@ -3162,6 +3173,10 @@ fn tick_locked() {
                 if state.party.is_some() {
                     let run=state.view.run.clone().ok_or("旅程未加载".to_string());
                     run.and_then(|run|state.party.as_mut().unwrap().enter(&run,id))
+                }else if super::spirits::hold_warp(world) {
+                    // 骨灰还没离场：下一帧再出发（同一帧切图会闪退），界面保持忙碌
+                    state.command=Some(Action::Enter(id));
+                    report(&mut state,"等待骨灰退场后出发……");Ok(())
                 }else {request_travel(&mut state, world, game, id)}
             },
             Action::KeepCurrency => transact(&mut state, world, action, journaled, false),

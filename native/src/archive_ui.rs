@@ -121,7 +121,8 @@ pub fn draw(ui:&Ui,archive:&mut Archive,icon:&mut dyn FnMut(u32)->Option<Texture
         if pressed(&[Key::DownArrow,Key::S,Key::GamepadDpadDown]) {archive.title_row=(archive.title_row+1).min(count-1);}
         if pressed(&[Key::Enter,Key::GamepadFaceDown]) {wear(archive,archive.title_row,ui.time());}
     } else if archive.tab==4 {
-        let count=erdtree_tower::auras::AURAS.len()+1;
+        // 最后一行是「战斗中也显示」开关
+        let count=erdtree_tower::auras::AURAS.len()+2;
         if pressed(&[Key::UpArrow,Key::W,Key::GamepadDpadUp]) {archive.aura_row=archive.aura_row.saturating_sub(1);}
         if pressed(&[Key::DownArrow,Key::S,Key::GamepadDpadDown]) {archive.aura_row=(archive.aura_row+1).min(count-1);}
         if pressed(&[Key::Enter,Key::GamepadFaceDown]) {wear_aura(archive,archive.aura_row,ui.time());}
@@ -389,11 +390,19 @@ const NO_AURA:erdtree_tower::auras::Aura=erdtree_tower::auras::Aura{id:0,name:"�
 fn aura_choice(row:usize)->Option<&'static erdtree_tower::auras::Aura> {if row==0 {Some(&NO_AURA)}else{erdtree_tower::auras::AURAS.get(row-1)}}
 /// 换上第 row 个光环；已经挂着时摘下
 fn wear_aura(archive:&mut Archive,row:usize,now:f64) {
+    if row==COMBAT_ROW {toggle_aura_combat(archive,now);return;}
     let Some(aura)=aura_choice(row) else{return;};
     let Some((owner,_))=archive.legacy else{archive.notice=Some(("载入角色后才能更换光环".into(),now));return;};
     if aura.id!=0&&!archive.auras.contains(&aura.id) {archive.notice=Some((format!("尚未解锁：{}",aura.unlock),now));return;}
     let id=if crate::auras::worn()==aura.id {0}else{aura.id};
     archive.notice=Some((match crate::auras::choose(owner,id) {Ok(())=>if id==0 {"已摘下光环".into()}else{format!("已换上「{}」",aura.name)},Err(error)=>error},now));
+}
+/// 光环列表下面的开关行
+const COMBAT_ROW:usize=erdtree_tower::auras::AURAS.len()+1;
+fn toggle_aura_combat(archive:&mut Archive,now:f64) {
+    let Some((owner,_))=archive.legacy else{archive.notice=Some(("载入角色后才能更改光环设置".into(),now));return;};
+    archive.notice=Some((match crate::auras::toggle_combat(owner) {
+        Ok(true)=>"战斗中也显示光环（可能挡住部分视野）".into(),Ok(false)=>"战斗中自动隐藏光环".into(),Err(error)=>error},now));
 }
 #[allow(clippy::too_many_arguments)]
 fn auras(ui:&Ui,archive:&mut Archive,moved:bool,ready:bool,s:f32,ox:f32,oy:f32) {
@@ -419,11 +428,24 @@ fn auras(ui:&Ui,archive:&mut Archive,moved:bool,ready:bool,s:f32,ox:f32,oy:f32) 
         drop(draw);
         let color=if lit{[f32::from(r)/255.0,f32::from(g)/255.0,f32::from(b)/255.0,1.0]}else{DIM};
         text(x+64.0,y+8.0,if lit{aura.name}else{"？？？"},color,1.05,0.0);
-        text(x+64.0,y+32.0,&if aura.id==0 {"无身体光效、无粒子、无地面法阵".into()}else{format!("原版光效：{}",aura.source)},MUTED,0.72,0.0);
+        text(x+64.0,y+32.0,&if aura.id==0 {"不显示任何光效".into()}else{format!("原版光效：{}",aura.source)},MUTED,0.72,0.0);
         text(x+330.0,y+18.0,aura.unlock,if lit{MUTED}else{DIM},0.8,0.0);
         if on {text(x+770.0,y+16.0,if aura.id==0 {"已选用"}else{"已换上"},GOLD,0.95,1.0);}
     }
-    if let Some((notice,at))=&archive.notice {if ui.time()-at<3.0 {text(800.0,800.0,notice,GOLD,0.9,0.5);}}
+    // 开关行：默认战斗中隐藏，敌人在场时不挡视野；离开战斗自动恢复
+    let (x,y)=(400.0,214.0+COMBAT_ROW as f32*56.0+8.0);let combat=crate::auras::in_combat();
+    ui.set_cursor_screen_pos(p(x,y));ui.set_window_font_scale(s);
+    if ui.invisible_button("aura-combat",[800.0*s,40.0*s])&&ready {archive.aura_row=COMBAT_ROW;toggle_aura_combat(archive,ui.time());}
+    if ui.is_item_hovered()&&moved {archive.aura_row=COMBAT_ROW;}
+    let focus=archive.aura_row==COMBAT_ROW;
+    let draw=ui.get_window_draw_list();
+    draw.add_rect(p(x,y),p(x+800.0,y+40.0),ImColor32::from_rgba(24,20,16,if focus{220}else{120})).filled(true).rounding(6.0*s).build();
+    if focus {draw.add_rect(p(x,y),p(x+800.0,y+40.0),ImColor32::from_rgba(214,180,112,140)).rounding(6.0*s).thickness(1.5*s).build();}
+    drop(draw);
+    text(x+24.0,y+10.0,"战斗中显示光环",if focus{GOLD}else{MUTED},0.9,0.0);
+    text(x+330.0,y+11.0,if combat{"开：战斗时也挂着，可能挡住部分视野"}else{"关：敌人出现时自动摘下，战斗结束后恢复"},MUTED,0.75,0.0);
+    text(x+770.0,y+10.0,if combat{"开"}else{"关"},if combat{GOLD}else{MUTED},0.95,1.0);
+    if let Some((notice,at))=&archive.notice {if ui.time()-at<3.0 {text(800.0,850.0,notice,GOLD,0.9,0.5);}}
 }
 /// 称号在自绘界面里的样子（与原版名牌上的 HUD 特效同色）
 pub fn title_style(style:erdtree_tower::titles::Style)->crate::fancy_text::Style {

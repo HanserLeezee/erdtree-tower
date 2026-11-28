@@ -127,6 +127,9 @@ pub struct EventSync {
     /// 房主：最近一次广播 Victory / Rewards 的时刻（用于低频自愈重发，切房间随 EventSync 自动清空）
     victory_sent:Option<Instant>,
     rewards_sent:Option<Instant>,
+    /// 房主：最近一次广播 SkipNode 的时刻。跳过后 victory 为 false，上面的 Victory / Rewards 重发不会触发，
+    /// 这一包丢了队员就永远停在战斗平台，所以单独低频重发（队员对同一目标幂等）
+    skip_sent:Option<Instant>,
     pub job:Option<erdtree_tower::party_events::Job>,
     pub done:Option<u8>,
     pub scarab_owners:[u64;3],
@@ -246,7 +249,8 @@ impl Link {
         if !self.host(){return Err("只有房主可以跳过节点".into());}
         if let Some(error)=&self.stopped{return Err(error.clone());}
         let order=Order::SkipNode{epoch:self.epoch,target};
-        self.send(Send::Broadcast(order.clone()))?;self.accept(&order)?;Ok(())
+        self.send(Send::Broadcast(order.clone()))?;self.accept(&order)?;
+        self.event.skip_sent=Some(Instant::now());super::log(format!("SKIP_SYNC sent epoch={} node={} rewards={}",self.epoch,target.node,target.rewards));Ok(())
     }
     pub fn merchant_phase(&mut self,phase:u8)->Result<(),String> {
         if !self.host()||self.defeated||self.stopped.is_some(){return Err("仅房主可结算商人挑战".into());}
@@ -652,8 +656,16 @@ impl Link {
     /// 房主低频重发本场 Victory / Rewards：SteamNetworkingMessages 会话静默重建时会丢弃旧会话未 ACK 的可靠包，
     /// 导致存活队友不出传送门软锁或战死队友漏复活；客户端对同 epoch 重复指令完全幂等。
     fn resend_combat_outcome(&mut self) {
-        if !self.host()||self.defeated||self.stopped.is_some()||self.gate.members().len()<=1||!self.victory {return;}
+        if !self.host()||self.defeated||self.stopped.is_some()||self.gate.members().len()<=1 {return;}
         let now=Instant::now();
+        if let Some(target)=self.event.forced_skip
+            &&self.event.skip_sent.is_none_or(|at|now.saturating_duration_since(at)>=VICTORY_RESEND_INTERVAL) {
+            self.event.skip_sent=Some(now);
+            if let Err(e)=self.send(Send::Broadcast(Order::SkipNode{epoch:self.epoch,target})) {
+                ignored(0,&format!("跳过指令重发失败，稍后重试：{e}"));
+            }
+        }
+        if !self.victory {return;}
         if !self.rewards {
             if self.gate.stage==erdtree_tower::party_game::Stage::Reward
                 &&self.event.victory_sent.is_none_or(|at|now.saturating_duration_since(at)>=VICTORY_RESEND_INTERVAL) {
@@ -1592,6 +1604,29 @@ mod tests {
         // Host still requires victory=true before accepting Rewards.
         link.config.player=1;link.bound=true;
         assert!(link.accept(&Order::Rewards{epoch:4}).is_err(),"host must never imply victory from rewards");
+    }
+    #[test]
+    fn host_resends_skip_until_the_next_room_so_members_are_not_left_on_the_platform() {
+        let (mut host,_events,commands)=test_link(1);
+        host.config.peers.push(erdtree_tower::party_game::Peer{player:2,token:String::new()});
+        let (mut guest,_events2,_commands2)=test_link(2);
+        let run=Run::new(42,erdtree_tower::Class::Samurai);
+        let target=erdtree_tower::skip::Target::new(&run,Some(run.available()[0])).unwrap();
+        host.gate.epoch=host.epoch;
+        host.skip_node(target).unwrap();
+        let Ok(Send::Broadcast(first))=commands.try_recv() else{panic!("missing skip broadcast")};
+        // 第一包丢了：立刻 poll 不刷屏，过了间隔重发同一目标
+        host.poll(Some(&run),true,false,false);
+        while let Ok(cmd)=commands.try_recv() {assert!(!matches!(cmd,Send::Broadcast(Order::SkipNode{..})));}
+        host.event.skip_sent=Some(Instant::now()-VICTORY_RESEND_INTERVAL);
+        host.poll(Some(&run),true,false,false);
+        let mut resent=None;
+        while let Ok(cmd)=commands.try_recv() {if let Send::Broadcast(order@Order::SkipNode{..})=cmd {resent=Some(order);}}
+        let resent=resent.expect("host must resend SkipNode while the skip is pending");
+        assert!(matches!(resent,Order::SkipNode{epoch,target:t} if epoch==host.epoch&&t==target));
+        assert!(guest.accept(&resent).unwrap(),"a member that missed the first packet applies the resend");
+        assert!(!guest.accept(&first).unwrap(),"repeated skip packets are idempotent");
+        assert!(!guest.accept(&resent).unwrap());
     }
     #[test]
     fn host_resends_victory_and_rewards_periodically_until_peers_advance() {
