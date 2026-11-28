@@ -21,6 +21,7 @@ use hudhook::{
 };
 
 mod blessings;
+mod clipboard;
 mod plugins;
 mod crash_trace;
 mod crash_guard;
@@ -544,6 +545,7 @@ impl ImguiRenderLoop for TowerPreview {
     }
 
     fn initialize(&mut self, ctx: &mut Context, renderer: &mut dyn RenderContext) {
+        ctx.set_clipboard_backend(clipboard::System);
         fancy_text::reset_fonts();
         log("UI_INIT stage=rewards");
         self.rewards.initialize(renderer);

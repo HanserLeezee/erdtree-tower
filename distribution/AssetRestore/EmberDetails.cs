@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
@@ -10,8 +10,25 @@ namespace Tower.Assets
         public static void Restore(string package, string game, RestoreState state, bool verify, Action<string> noLinks)
         {
             foreach (string quality in new[] { "hi", "low" })
-                foreach (string suffix in new[] { "dt", "hd" })
-                    RestoreFile(package, game, state, verify, noLinks, quality, suffix);
+            {
+                try
+                {
+                    foreach (string suffix in new[] { "dt", "hd" })
+                        RestoreFile(package, game, state, verify, noLinks, quality, suffix);
+                }
+                catch (InvalidDataException error) when (!verify)
+                {
+                    // 本机游戏归档和制作补丁时的不一样（版本 / 区域不同等）：余烬详情图只是装饰，不能挡住启动。
+                    // 同一画质的 bdt / bhd 必须成对：删掉这一对，让游戏用原版那一对，详情面板退回原版图
+                    foreach (string suffix in new[] { "dt", "hd" })
+                    {
+                        string target = Path.Combine(package, "scene-assets", "menu/" + quality + "/00_solo.tpfb" + suffix);
+                        noLinks(target);
+                        if (File.Exists(target)) File.Delete(target);
+                    }
+                    Progress.Report("warning", 0, 0, "余烬详情图无法从本机游戏资源生成，已改用原版图，不影响游玩", error.Message);
+                }
+            }
         }
 
         static void RestoreFile(string package, string game, RestoreState state, bool verify, Action<string> noLinks, string quality, string suffix)

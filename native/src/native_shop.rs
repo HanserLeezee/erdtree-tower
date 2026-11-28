@@ -958,6 +958,27 @@ fn shop_catalyst_filter_preserves_stock_indices_and_allowed_spells() {
         let mut repeated=original;filter_spells(&mut repeated,tools,42);assert_eq!(filtered,repeated);
     }
 }
+/// 背包里留着的商店余烬收据（买完马上离开商店，没赶上店里每秒一次的兑换）：在任何房间都兑换成余烬
+pub fn redeem_held_receipts(run:&mut Run,data:&mut PlayerGameData)->Result<(),String>{
+    use fromsoftware_shared::NonEmptyIteratorMutExt;
+    for ember in erdtree_tower::embers::Ember::ALL {
+        let receipt=ember_receipt(super::ember_notice::GOODS_BASE+ember.index() as u32);
+        if super::loot::count(data,0x40000000|receipt)==0 {continue;}
+        if !run.embers.contains(&ember) {
+            let mut next=run.clone();next.embers.push(ember);
+            super::runtime::record_checked(&next)?;*run=next;
+            super::log(format!("SHOP_EMBER redeemed leftover receipt {ember:?}"));
+        }
+        for inventory in std::iter::once(&mut data.equipment.equip_inventory_data).chain(data.storage.as_mut().map(|s|&mut **s)){
+            let bag=&mut inventory.items_data;
+            let remove=|e:&mut eldenring::cs::EquipInventoryDataListEntry|{if e.item_id.category()==ItemCategory::Goods&&e.item_id.param_id()==receipt{e.quantity=0;}};
+            bag.normal_entries_mut().iter_mut().non_empty().for_each(remove);
+            bag.key_entries_mut().iter_mut().non_empty().for_each(remove);
+            bag.multiplay_key_entries_mut().iter_mut().non_empty().for_each(remove);
+        }
+    }
+    Ok(())
+}
 pub fn redeem_ember(run:&mut Run,node:usize,data:&mut PlayerGameData)->Result<(),String>{
     use fromsoftware_shared::NonEmptyIteratorMutExt;
     let Some((id,ember))=run.shop_stock.as_ref().filter(|s|s.node==node).and_then(|s|s.items.iter().find_map(|&[kind,id,_,qty]|{

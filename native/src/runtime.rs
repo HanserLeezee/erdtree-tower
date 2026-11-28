@@ -2398,6 +2398,14 @@ fn tick_locked() {
     if let Some(player)=world.main_player.as_mut(){super::auras::countdown(&mut player.chr_ins,false);}
     if !game.warp_requested&&!state.view.travelling {
         if let Some(player)=world.main_player.as_mut(){super::star_stream::tick(&mut player.chr_ins,contract_run);}
+    // 商店余烬收据兜底兑换：每秒一次，任何房间（买完立刻离店时店里的兑换来不及执行）
+    if !game.warp_requested&&state.hub.as_ref().is_none_or(|h|!h.active) {
+        static LAST:std::sync::Mutex<Option<Instant>>=std::sync::Mutex::new(None);
+        let due=LAST.lock().is_ok_and(|mut last|{let due=last.is_none_or(|t|t.elapsed()>=Duration::from_secs(1));if due{*last=Some(Instant::now());}due});
+        if due&&let (Some(run),Some(player))=(state.view.run.as_mut(),world.main_player.as_mut())&&!matches!(run.phase,Phase::Dead|Phase::Won) {
+            if let Err(error)=super::native_shop::redeem_held_receipts(run,unsafe{player.player_game_data.as_mut()}){super::log_repeating(format!("Shop ember receipt redeem failed: {error}"));}
+        }
+    }
     }
     sync_action_guard(&mut state,world);
     if let Some(player)=world.main_player.as_mut() {

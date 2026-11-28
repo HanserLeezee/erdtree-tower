@@ -1,5 +1,11 @@
 # 更新记录
 
+## 2026-11-28 律法码粘贴、商店余烬到账与余烬详情图兜底
+
+- **律法码可以从游戏外复制粘贴了**（`native/src/clipboard.rs`、`native/src/lib.rs`、`native/src/law_ui.rs`、`src/law.rs`，#19）：界面库编译时关掉了 Win32 剪贴板，Ctrl+V 只能读到游戏内复制的内容。现接入系统剪贴板（读写 Unicode 文本），粘贴时自动把全角字母数字转成半角，并能从「律法码：XXXXXXX」这类聊天文字里挑出有效的码。
+- **修复商店买下余烬后立刻离店，余烬没有生效**（`native/src/native_shop.rs`、`native/src/runtime.rs`，#20）：购买得到的是一张收据道具，原先只在商店房间里兑换，买完马上走门会把收据带走、余烬不生效（如魔力辉剑）。现在每秒检查一次身上和仓库里的余烬收据，任何房间都会补兑换并清掉收据；日志记 `SHOP_EMBER redeemed leftover receipt`。
+- **余烬详情图生成失败不再挡住启动**（`distribution/AssetRestore/EmberDetails.cs`，#22）：本机游戏归档与制作补丁时不一致（版本、区域不同等）时，原先报错中止启动。现在删掉这一画质成对的 `00_solo.tpfbdt/.tpfbhd`，游戏改用原版图，详情面板显示原版图片，不影响游玩；`--build-validation` 下仍按错误处理。
+
 ## 2026-11-28 战技元素锁改为在词条生成器中处理
 
 - **亵渎圣剑、蕾拉娜的对剑等 12 把「战技只乘原版某一种元素」的武器，高级词条不再换元素**（`scene-builder/AdvancedAffixAssets.cs`、`scene-builder/AffixQualityAssets.cs`、`scene-assets/regulation.bin`、`scene-assets/affix-v2-details.tsv`、`scene-assets/affix-v2-audit.tsv`）：新增 `SkillElementLocked` 名单（亵渎圣剑、黄金律法大剑、玛莉卡的石槌、吞世权杖、家族头连枷、罗泽司的斧、尊腐骑士矛、死亡仪式矛、罗蕾塔的战镰、接肢飞龙、夜与火之剑、蕾拉娜的对剑），生成器与 `affix-quality-patch` 对这些武器固定按原版物理/元素比例出攻击力。已用 `affix-quality-patch` 重写现有 83 个变体（其余参数逐字节不变，重复运行 0 改动），奖励详情里的基础攻击力同步更新。战技伤害回到原版比例，装备说明里的攻击构成也与实际一致。
