@@ -445,6 +445,20 @@ const TROLL_SPIRIT_THINKS:[u32;3]=[153918037,146018069,146008031];
 const TROLL_KNIGHT_ANIM_OFFSET:i32=5401;
 const TROLL_KNIGHT_AI_MARKER:i32=10144;
 const BUDDY_COMMON_LOGIC:i32=10000;
+/// 所有自制骨灰：(骨灰 NpcParam 行, 来源怪物 NpcParam 行)。行号与 CustomSpiritAssets 相同：100000000+模型*10000+8000+定义表行号
+fn custom_spirit_sources()->Vec<(u32,u32)> {
+    include_str!("../../scene-assets/custom-spirit-definitions.tsv").lines().filter(|l|!l.trim().is_empty()).enumerate().filter_map(|(family,line)|{
+        let cells:Vec<&str>=line.split('|').collect();
+        let model:u32=cells.get(1)?.parse().ok()?;let source:u32=cells.get(2)?.parse().ok()?;
+        Some((100_000_000+model*10_000+8_000+family as u32,source))
+    }).collect()
+}
+/// 动作组偏移特效（animIdOffset）：来源怪物用 5401～5409 选的是另一套动作；骨灰被友军模板改回 5400 后，
+/// AI 会调用当前动作组里不存在的招式，表现为卡在某个姿势不动（如玛尔基特一直举着黄金锤）
+fn anim_set_effect(id:i32)->bool {(5401..=5409).contains(&id)}
+fn restore_anim_set(row:&mut eldenring::param::NPC_PARAM_ST,source_sp0:i32)->bool {
+    if anim_set_effect(source_sp0)&&row.sp_effect_id0()!=source_sp0 {row.set_sp_effect_id0(source_sp0);true}else{false}
+}
 fn repair_troll_knight_npc(row:&mut eldenring::param::NPC_PARAM_ST)->bool {
     let mut changed=false;
     if row.sp_effect_id0()==5400 {row.set_sp_effect_id0(TROLL_KNIGHT_ANIM_OFFSET);changed=true;}
@@ -473,6 +487,13 @@ pub fn repair_custom_spirit_ai() {
     for id in TROLL_SPIRIT_THINKS {
         if let Some(row)=params.get_mut::<NpcThinkParam>(id) {found_think+=1;if repair_troll_think(row){fixed_think+=1;}}
     }
+    // 其余自制骨灰：按来源怪物恢复动作组偏移
+    let mut restored=Vec::new();
+    for (custom,source) in custom_spirit_sources() {
+        let Some(source_sp0)=params.get::<NpcParam>(source).map(|r|r.sp_effect_id0()) else{continue};
+        if let Some(row)=params.get_mut::<NpcParam>(custom)&&restore_anim_set(row,source_sp0) {restored.push((custom,source_sp0));}
+    }
+    if !restored.is_empty() {super::log(format!("Custom spirit animation sets restored: {restored:?}"));}
     if found_npc==0&&found_think==0 {return;}
     if found_npc==TROLL_KNIGHT_NPCS.len()&&found_think==TROLL_SPIRIT_THINKS.len() {DONE.store(true,Ordering::Relaxed);}
     if fixed_npc>0||fixed_think>0 {
@@ -482,6 +503,18 @@ pub fn repair_custom_spirit_ai() {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn custom_spirits_get_their_source_animation_set_back() {
+        let sources=super::custom_spirit_sources();
+        assert!(sources.contains(&(121308059,21300014)),"Margit ash row id matches the generator formula");
+        let mut npc:eldenring::param::NPC_PARAM_ST=unsafe {std::mem::zeroed()};
+        npc.set_sp_effect_id0(5400);
+        assert!(super::restore_anim_set(&mut npc,5402));assert_eq!(npc.sp_effect_id0(),5402);
+        assert!(!super::restore_anim_set(&mut npc,5402),"idempotent");
+        npc.set_sp_effect_id0(5400);
+        for plain in [0,-1,5400,5360] {assert!(!super::restore_anim_set(&mut npc,plain));}
+        assert_eq!(npc.sp_effect_id0(),5400);
+    }
     #[test]
     fn troll_knight_spirit_repair_restores_anim_offset_marker_and_buddy_logic() {
         let mut npc:eldenring::param::NPC_PARAM_ST=unsafe {std::mem::zeroed()};

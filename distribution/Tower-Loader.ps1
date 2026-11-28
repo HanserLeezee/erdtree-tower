@@ -148,7 +148,7 @@ function Get-TowerGameDirDiagnostics([string]$GameDir) {
                 if ($lower -notin $vanillaDlls) {
                     $entry = "$($file.Name) ($($file.Length) B)"
                     [void]$unexpected.Add($entry)
-                    if ($lower -in $highRiskProxies -or $lower -match '^(modengine|reshade|specialk)') {
+                    if ($ext -in @('.dll','.asi') -and ($lower -in $highRiskProxies -or $lower -match '^(modengine|reshade|specialk)')) {
                         [void]$proxies.Add($entry)
                     }
                 }

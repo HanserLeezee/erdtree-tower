@@ -1204,9 +1204,16 @@ fn tick_auto_party(state:&mut Runtime,world:&mut WorldChrMan,game:&mut GameMan)-
     if let Some((session,seed))=state.party_pending.as_mut().unwrap().poll(fresh_lobby,resume_lobby_seed)? {
         let mut aligned=state.view.run.clone();
         if let Some(run)=&mut aligned {run.align_party_start(seed)?;record_checked(run)?;}
+        let notices=state.party_pending.as_ref().map(|p|p.plugin_notices()).unwrap_or_default();
         let link=super::party::Link::from_steam(state.party_pending.take().unwrap(),session,seed)?;
         state.view.run=aligned;state.party=Some(link);state.view.ballots.clear();state.command=None;
         super::log("Steam party handshake committed; shared runtime link enabled");
+        // 插件提示：只提示不拦截，把 Steam ID 换成角色名
+        if !notices.is_empty() {
+            let text=player_names(notices.join("\n"),world);
+            super::log(format!("PARTY_PLUGINS {text}"));
+            report(state,text);
+        }
         return Ok(false);
     }
     Ok(true)
@@ -3623,11 +3630,12 @@ fn record_ember_gains(state:&mut Runtime,gains:Vec<erdtree_tower::embers::Gain>,
 }
 /// 捕灵壶：捕捉到的敌人给一份它的骨灰，等级按当前骨灰等级（与奖励里刷出的骨灰同一档）。
 /// 没有对应骨灰、没有 DLC 时的 DLC 骨灰、律法禁用骨灰时只算击杀
-fn grant_captures(state:&mut Runtime,world:&mut WorldChrMan,captures:&[(i32,u8)],thinks:&[u32]) {
+fn grant_captures(state:&mut Runtime,world:&mut WorldChrMan,captures:&[(i32,u8)],thinks:&[u32],sources:&[i32]) {
     let Some(run)=state.view.run.as_ref() else{return};
     for &(model,slot) in captures {
         let think=thinks.get(usize::from(slot)).copied();
-        let reward=erdtree_tower::rewards::spirit_for_enemy(model,think);
+        let source=sources.get(usize::from(slot)).copied();
+        let reward=erdtree_tower::rewards::spirit_for_capture(model,think,source);
         let reason=match reward {
             None=>Some("该敌人暂无对应骨灰"),
             Some(id) if !erdtree_tower::dlc::item_allowed(id)=>Some("当前模式未启用对应 DLC 骨灰"),
@@ -3643,7 +3651,7 @@ fn grant_captures(state:&mut Runtime,world:&mut WorldChrMan,captures:&[(i32,u8)]
         let name=erdtree_tower::rewards::lookup(id).map_or("骨灰",|i|i.name);
         if world.main_player.is_none() {return;}
         match super::items::give(&[(id as i32,1,-1)]) {
-            Ok(())=>{super::log(format!("TOWER_EMBER capture model={model} granted={id}"));state.view.status=format!("捕捉成功：获得「{name}」");}
+            Ok(())=>{super::log(format!("TOWER_EMBER capture model={model} source={source:?} granted={id}"));state.view.status=format!("捕捉成功：获得「{name}」");}
             Err(error)=>{super::log(format!("TOWER_EMBER capture model={model} grant failed: {error}"));state.view.status=format!("捕捉成功，但骨灰发放失败：{error}");}
         }
         state.view.prompt=state.view.prompt.wrapping_add(1);
@@ -3671,6 +3679,7 @@ fn host_embers(state:&mut Runtime,world:&mut WorldChrMan) {
     let keeper=run.ember_stacks.level(erdtree_tower::embers::Ember::SpiritKeeper);
     let key=(run.seed,run.act,id);
     let thinks:Vec<u32>=pending.foes.iter().map(|f|f.spec.think).collect();
+    let sources:Vec<i32>=pending.foes.iter().map(|f|super::enemies::source_npc(&f.spec)).collect();
     let events=state.ember_fight.tick(world,key,&embers,&foes,authority,state.party.is_some(),flasks,keeper,false);
     if authority {
         super::starsurge::fight(world,&foes,state.party.is_some(),None);
@@ -3688,7 +3697,7 @@ fn host_embers(state:&mut Runtime,world:&mut WorldChrMan) {
         }
     }
     if events.feast {grant_feast(state.flasks.as_mut(),world);}
-    grant_captures(state,world,&events.captures,&thinks);
+    grant_captures(state,world,&events.captures,&thinks,&sources);
     record_ember_gains(state,events.gains,key);
     // 房主：先执行成员发来的敌人侧余烬效果，再检测本帧异常发作，确保队友的鲜血君王/永冻/百毒淬羽触发发作时当帧即可被破势与寒霜枷锁捕获
     if let Some(link)=state.party.as_ref().filter(|p|p.host()) {
@@ -3800,6 +3809,7 @@ fn member_embers(state:&mut Runtime,world:&mut WorldChrMan) {
     let keeper=run.ember_stacks.level(erdtree_tower::embers::Ember::SpiritKeeper);
     let flasks=state.flasks.as_ref().map(|f|f.total());
     let thinks:Vec<u32>=roster.iter().map(|spec|spec.think).collect();
+    let sources:Vec<i32>=roster.iter().map(super::enemies::source_npc).collect();
     let events=state.ember_fight.tick(world,key,&embers,&foes,false,true,flasks,keeper,false);
     if let Some(link)=state.party.as_mut().filter(|p|p.fighting&&!p.victory&&!p.defeated) {
         let requests=&mut link.event.star_requests;
@@ -3812,7 +3822,7 @@ fn member_embers(state:&mut Runtime,world:&mut WorldChrMan) {
         }));
     }
     if events.feast {grant_feast(state.flasks.as_mut(),world);}
-    grant_captures(state,world,&events.captures,&thinks);
+    grant_captures(state,world,&events.captures,&thinks,&sources);
     record_ember_gains(state,events.gains,key);
     // 作用在敌人身上的余烬交给房主执行
     if !events.strikes.is_empty() && let Some(link)=state.party.as_mut() {link.push_strikes(&events.strikes);}

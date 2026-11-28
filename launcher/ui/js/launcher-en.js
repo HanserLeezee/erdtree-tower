@@ -368,7 +368,7 @@ window.towerLauncherEnglish = {
   "用下面的按钮添加；插件会复制进模组目录的 plugins 文件夹，更新不会动它": "Use the buttons below to add plugins. Updates preserve the plugins folder.",
   "祷告专注消耗降低 15%；每秒回复 1% 专注；打赢一场战斗回复 10% 生命": "Incantations cost 15% less FP. Recover 1% FP per second and 10% HP after winning a fight.",
   "启动未出画面直接闪退 / 崩在 me3_mod_host.dll（并行加载冲突）": "Crashes before the game appears / me3_mod_host.dll parallel loading conflict",
-  "下次启动生效。独立窗口用于插帧兼容，请使用无边框或窗口模式；录制界面需使用显示器捕获。": "Applies next launch. Use borderless or windowed mode for frame generation with a separate window. Use display capture to record it.",
+  "推荐保持「游戏内渲染」，下次启动生效。只在两种情况下改用「独立窗口」：开了插帧／帧生成后模组界面不显示或闪烁；或模组界面鼠标点不动但键盘快捷键正常（常见于小飞机等悬浮窗）。独立窗口需使用无边框或窗口模式，录制界面需用显示器捕获；SteamOS 下固定使用游戏内渲染。": "Recommended: keep In-game. Applies next launch. Switch to Separate window only if the mod UI disappears or flickers with frame generation, or if the mod UI ignores mouse clicks while hotkeys still work (often caused by overlays such as Afterburner/RTSS). Separate window needs borderless or windowed mode, and recording needs display capture. SteamOS always uses In-game.",
   "尽量不要开启，除非下载失败；仅在 Cloudflare 和 GitHub 均失败时使用": "Enable only if downloads fail. Used after both Cloudflare and GitHub fail.",
   "创建后进入游戏，使用联机道具开放世界。好友可以用房间码找到你，公开队伍也会出现在大厅中。": "Create a room, enter the game and open your world with the co-op item. Friends can use your code. Public parties also appear in the lobby.",
   "没买 DLC 选「没有 DLC」；联机时队伍里有人没有 DLC，整队都不出 DLC 内容": "Select No DLC if you do not own the expansion. If any party member lacks DLC, DLC content is excluded for everyone.",

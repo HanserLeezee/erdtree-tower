@@ -27,6 +27,15 @@ fn party()->bool {PARTY.load(std::sync::atomic::Ordering::Relaxed)}
 fn selectable(e:&Enemy,party:bool)->bool {!e.retired&&!(party&&e.solo)&&(!e.dlc||erdtree_tower::dlc::enemies_allowed())}
 /// Boss 与精英版 Boss 的参数编号段（BossAssets.Npc）；DLC 怪物池的编号也在 950000000 之上，不能只比大小
 pub fn boss_npc(npc:i32)->bool {(950000000..950100000).contains(&npc)}
+/// 敌人的来源参数行（捕灵壶按它对应骨灰）：Boss / 精英版 Boss 取 boss-pool 第 5 列的原版参数行，怪池敌人就是自己的参数行
+pub fn source_npc(spec:&Enemy)->i32 {
+    if !boss_npc(spec.npc) {return spec.npc;}
+    let index=((spec.npc-950000000)/2) as u32;
+    include_str!("../../scene-assets/boss-pool.txt").lines().find_map(|line|{
+        let p:Vec<_>=line.split('|').collect();
+        (p.get(2)?.parse::<u32>().ok()?==index).then(||p.get(4)?.parse::<i32>().ok()).flatten()
+    }).unwrap_or(spec.npc)
+}
 fn enemy(name: &'static str, model: i32,act:u8,kind:NodeKind) -> Enemy {
     Enemy {
         name,

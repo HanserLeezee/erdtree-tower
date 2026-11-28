@@ -242,7 +242,7 @@ window.HOYO_CONFIG = {
             rows: [
               { type: 'select', key: 'language', label: '语言 / Language', hint: '下次启动生效。英文物品与对话需将游戏本体也设为 English。 Restart required; set the game language to English for English items and dialogue.',
                 value: '跟随游戏 / Follow game', options: ['跟随游戏 / Follow game', '简体中文 / Chinese', '繁體中文 / Traditional Chinese', 'English'] },
-              { type: 'select', key: 'renderer', label: '界面渲染', hint: '下次启动生效。独立窗口用于插帧兼容，请使用无边框或窗口模式；录制界面需使用显示器捕获。', value: '游戏内渲染', options: ['游戏内渲染', '独立窗口'] },
+              { type: 'select', key: 'renderer', label: '界面渲染', hint: '推荐保持「游戏内渲染」，下次启动生效。只在两种情况下改用「独立窗口」：开了插帧／帧生成后模组界面不显示或闪烁；或模组界面鼠标点不动但键盘快捷键正常（常见于小飞机等悬浮窗）。独立窗口需使用无边框或窗口模式，录制界面需用显示器捕获；SteamOS 下固定使用游戏内渲染。', value: '游戏内渲染', options: ['游戏内渲染', '独立窗口'] },
               { type: 'select', key: 'prompts', label: '按键提示', hint: '界面里的按键提示固定显示所选的一种，不随最近用的手柄或键鼠来回切换',
                 value: '键鼠', options: ['键鼠', '手柄'] },
             ],

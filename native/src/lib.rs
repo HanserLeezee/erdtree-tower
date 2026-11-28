@@ -21,6 +21,7 @@ use hudhook::{
 };
 
 mod blessings;
+mod plugins;
 mod crash_trace;
 mod crash_guard;
 mod tears;
@@ -800,6 +801,8 @@ pub unsafe extern "system" fn DllMain(module: HINSTANCE, reason: u32, _: *mut c_
         crash_guard::install();
         options::init(diagnostics::module_path(address));
         diagnostics::watchdog();
+        // 加载器在游戏启动阶段加载插件；稍等片刻再扫描，单人也会把插件列表写进日志
+        std::thread::spawn(||{std::thread::sleep(std::time::Duration::from_secs(20));plugins::loaded();});
         if std::env::var("ERDTREE_TOWER_PREVIEW").as_deref() != Ok("1") {
             log("Initialization stopped: launcher marker missing");
             return;
