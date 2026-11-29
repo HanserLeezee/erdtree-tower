@@ -293,7 +293,7 @@ fn chest_offers(run:&Run,node:usize)->Vec<Reward> {
     let mut result=weighted(run,node,true);
     let roll=crate::mix(run.reward_seed()^(node as u64).wrapping_mul(7919)^0xc4e57);
     if roll%100<25 {
-        let buffs:Vec<_>=crate::elite::BUFFS.iter().copied().filter(|id|!run.elite_buffs.contains(id)).collect();
+        let buffs=crate::elite::available_buffs(run);
         if !buffs.is_empty(){result[1]=Reward::TalismanBuff(buffs[crate::mix(roll^1) as usize%buffs.len()]);}
     }
     if let Some(id)=crystal_offer_with_chance(run,node as u64,0xc715,8){result[2]=Reward::Item(id);}
