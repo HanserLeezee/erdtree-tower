@@ -896,6 +896,8 @@ pub unsafe extern "system" fn DllMain(module: HINSTANCE, reason: u32, _: *mut c_
         log("Character capture task registered");
         let camera_task=task.run_recurring(dance_camera::tick as fn(&FD4TaskData),CSTaskGroupIndex::CameraStep);
         std::mem::forget(camera_task);
+        let name_task=task.run_recurring(name_tags::late_tick as fn(&FD4TaskData),CSTaskGroupIndex::GameFlowStep_Post);
+        std::mem::forget(name_task);
         transmog::initialize(diagnostics::module_path(address));
     });
     1

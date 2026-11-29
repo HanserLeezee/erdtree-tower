@@ -2361,7 +2361,7 @@ fn tick_locked() {
     } else if let Some(room)=state.attendant.take() {room.retire(world);}
     // 称号：本机选用的称号随汇报发给房主；原版友方名牌按全队称号显示“称号·名字”（单人时恢复原名）
     if let Some(link)=state.party.as_mut() {link.title=super::name_tags::worn();}
-    super::name_tags::sync(world,state.party.as_ref().map_or(&[][..],|l|&l.titles));
+    super::name_tags::publish(state.party.as_ref().map_or(&[][..],|l|&l.titles));
     // 篝火营地的测伤假人：营地布置好后生成，离开营地撤下。联机时每人一个、只在本机生成（不同步），只统计自己的伤害；
     // 营地的服务 NPC 用的是地图实体，不占用调试生成接口
     let camp=!game.warp_requested&&state.room.as_ref().is_some_and(|r|r.kind==erdtree_tower::NodeKind::Camp&&!r.view.loading);
