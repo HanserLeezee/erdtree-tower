@@ -240,17 +240,17 @@ window.HOYO_CONFIG = {
           {
             title: '界面（下次启动游戏生效）',
             rows: [
-              { type: 'select', key: 'language', label: '语言 / Language', hint: '下次启动生效。英文物品与对话需将游戏本体也设为 English。 Restart required; set the game language to English for English items and dialogue.',
+              { type: 'select', key: 'language', label: '语言 / Language',
                 value: '跟随游戏 / Follow game', options: ['跟随游戏 / Follow game', '简体中文 / Chinese', '繁體中文 / Traditional Chinese', 'English'] },
               { type: 'select', key: 'renderer', label: '界面渲染', hint: '推荐保持「游戏内渲染」，下次启动生效。只在两种情况下改用「独立窗口」：开了插帧／帧生成后模组界面不显示或闪烁；或模组界面鼠标点不动但键盘快捷键正常（常见于小飞机等悬浮窗）。独立窗口需使用无边框或窗口模式，录制界面需用显示器捕获；SteamOS 下固定使用游戏内渲染。', value: '游戏内渲染', options: ['游戏内渲染', '独立窗口'] },
-              { type: 'select', key: 'prompts', label: '按键提示', hint: '界面里的按键提示固定显示所选的一种，不随最近用的手柄或键鼠来回切换',
+              { type: 'select', key: 'prompts', label: '按键提示',
                 value: '键鼠', options: ['键鼠', '手柄'] },
             ],
           },
           {
             title: '调试（下次启动游戏生效）',
             rows: [
-              { type: 'switch', key: 'debug', label: '调试模式', hint: '游戏里按「调试菜单」键打开；联机时调试命令不执行', value: false },
+              { type: 'switch', key: 'debug', label: '调试模式', value: false },
             ],
           },
           {
@@ -303,7 +303,6 @@ window.HOYO_CONFIG = {
           {
             title: '联机设置（保存在包内 config，下次启动生效）',
             rows: [
-              { type: 'static', label: '死亡惩罚', value: '关闭（爬塔固定）' },
             ],
           },
           {
@@ -326,11 +325,10 @@ window.HOYO_CONFIG = {
             title: '模组文件',
             rows: [
               { type: 'switch', key: 'autoCheck', label: '启动时自动检查更新', value: true },
-              { type: 'seg', key: 'channel', label: '更新通道', hint: '抢先测试版更早拿到新内容，但 bug 多，可能闪退或损坏旅程进度；联机全队需同一版本。没有更新的测试版时自动跟随正式版',
+              { type: 'seg', key: 'channel', label: '更新通道',
                 value: '正式版', options: ['正式版', '抢先测试版'] },
-              { type: 'seg', key: 'route', label: '下载线路', hint: '自动检测可用线路，同版本优先响应较快的线路；下载失败自动切换',
-                value: '自动', options: ['自动', 'Cloudflare', 'GitHub'] },
-              { type: 'switch', key: 'aliyunFallback', label: '启用阿里云备用节点', hint: '尽量不要开启，除非下载失败；仅在 Cloudflare 和 GitHub 均失败时使用', value: false },
+              { type: 'seg', key: 'route', label: '下载线路',
+                value: '自动', options: ['自动', 'Cloudflare', 'GitCode', 'GitHub'] },
               { type: 'static', label: '整合包版本', key: 'version', value: '—' },
               { type: 'static', label: '启动器版本', key: 'launcherVersion', value: '—' },
               { type: 'static', label: '更新状态', key: 'updateStatus', value: '尚未检查' },
@@ -347,7 +345,7 @@ window.HOYO_CONFIG = {
       {
         key: 'troubleshoot', name: '问题修复',
         groups: [{ title: '地图卡档恢复', rows: [
-          { type: 'buttons', label: '旅程恢复', hint: '退出游戏后备份角色记录，将选地图阶段转为暂存；下次先单独返回大赐福继续旅程。',
+          { type: 'buttons', label: '旅程恢复',
             items: [{ text: '修复地图卡档…', action: 'repairMapSave' }] },
         ] }, { rows: [{ type: 'troubleshoot' }] }],
       },
@@ -357,8 +355,8 @@ window.HOYO_CONFIG = {
           {
             title: '界面',
             rows: [
-              { type: 'select', key: 'launcherLanguage', label: '启动器语言 / Launcher language', value: '自动 / Auto', options: ['自动 / Auto', '简体中文', '繁體中文', 'English'], hint: '使用界面语言，无需重启。自动模式优先使用模组的语言设置，其次使用系统语言。' },
-              { type: 'select', key: 'windowSize', label: '启动器窗口大小', hint: '立即生效并记住选择，随系统缩放；超出屏幕时自动适配。', value: '1280 × 720', options: ['960 × 540', '1280 × 720', '1600 × 900', '1920 × 1080'] },
+              { type: 'select', key: 'launcherLanguage', label: '启动器语言 / Launcher language', value: '自动 / Auto', options: ['自动 / Auto', '简体中文', '繁體中文', 'English'] },
+              { type: 'select', key: 'windowSize', label: '启动器窗口大小', value: '1280 × 720', options: ['960 × 540', '1280 × 720', '1600 × 900', '1920 × 1080'] },
               { type: 'switch', key: 'closeExit', label: '启动游戏后关闭启动器', value: false },
               { type: 'switch', key: 'reduceMotion', label: '减少界面动效', hint: '关闭呼吸、闪烁等循环动画', value: false },
             ],

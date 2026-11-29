@@ -2281,7 +2281,6 @@
       /* 宿主推送设置页的值（启动模式、游戏目录、当前版本、更新状态等），宿主是这些值的来源 */
       if (msg.type === 'settings' && msg.action === 'values') {
         Object.keys(p).forEach(function (k) { setState[k] = p[k]; });
-        if (typeof p.aliyunFallback === 'boolean') saveStore({ aliyunFallback: p.aliyunFallback });
         if (p.launcherLanguage || p.language) {
           var languageValues = {};
           if (p.launcherLanguage) languageValues.launcherLanguage = p.launcherLanguage;

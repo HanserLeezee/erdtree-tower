@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using System.Net.Http;
 using System.Net.Http.Headers;
+using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -33,8 +34,17 @@ namespace Tower.Update
         readonly HttpClient http;
         readonly string baseUrl;
 
-        public HttpReleaseSource(HttpClient http, string baseUrl)
+        readonly string? latestReleaseApi;
+
+        public static HttpReleaseSource GitCode(HttpClient http, string owner, string repo) =>
+            new HttpReleaseSource(http, $"https://gitcode.com/{owner}/{repo}/releases",
+                $"https://api.gitcode.com/api/v5/repos/{owner}/{repo}/releases/latest");
+
+        public HttpReleaseSource(HttpClient http, string baseUrl) : this(http, baseUrl, null) { }
+
+        HttpReleaseSource(HttpClient http, string baseUrl, string? latestReleaseApi)
         {
+            this.latestReleaseApi = latestReleaseApi;
             this.http = http;
             this.baseUrl = baseUrl.TrimEnd('/');
         }
@@ -47,6 +57,19 @@ namespace Tower.Update
         public async Task<ReleaseManifest> LatestAsync(CancellationToken cancel)
         {
             ReleaseManifest stable;
+            if (latestReleaseApi != null)
+            {
+                using var info = await SendAsync(latestReleaseApi, null, cancel).ConfigureAwait(false);
+                EnsureSuccess(info, "GitCode 正式发行版");
+                using var json = JsonDocument.Parse(await ReadBodyAsync(info, c => c.ReadAsStringAsync(), cancel).ConfigureAwait(false));
+                var release = json.RootElement;
+                if (!release.TryGetProperty("tag_name", out var tag) || tag.ValueKind != JsonValueKind.String ||
+                    !release.TryGetProperty("prerelease", out var preview) || preview.ValueKind != JsonValueKind.False)
+                    throw new IOException("GitCode 未返回正式发行版");
+                stable = await VersionAsync(tag.GetString()!, cancel).ConfigureAwait(false);
+                if (stable.Beta) throw new IOException("GitCode 正式发行版包含测试版清单");
+            }
+            else
             using (var response = await SendAsync($"{baseUrl}/latest/download/{ReleaseManifest.FileName}", null, cancel).ConfigureAwait(false))
             {
                 EnsureSuccess(response, "发布页上的更新清单");

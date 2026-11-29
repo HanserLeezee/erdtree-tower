@@ -30,9 +30,8 @@ namespace Tower.Launcher
         readonly HostSettings settings;
         readonly HttpClient http;
         readonly string? mirror;
-        readonly string? aliyun;
         readonly Plugins plugins;
-        FallbackSource source;
+        MultiSource source;
 
         ReleaseManifest? latest;
         string updateStatus = "尚未检查";
@@ -62,7 +61,6 @@ namespace Tower.Launcher
             http = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false }) { Timeout = TimeSpan.FromMinutes(5) };
             http.DefaultRequestHeaders.UserAgent.ParseAdd($"ErdtreeTowerLauncher/{typeof(TowerHost).Assembly.GetName().Version}");
             mirror = ReadMirror(paths.SourcesFile);
-            aliyun = ReadMirror(paths.SourcesFile, "aliyunFallback");
             plugins = new Plugins(paths.InstallDir);
             source = CreateSource();
         }
@@ -73,22 +71,25 @@ namespace Tower.Launcher
         /// </summary>
         public void RestoreWindowSize() => form.SetLauncherSize(settings.WindowSize);
 
-        FallbackSource CreateSource()
+        MultiSource CreateSource()
         {
             var custom = Environment.GetEnvironmentVariable("ERDTREE_TOWER_UPDATE_SOURCE");
             if (!string.IsNullOrWhiteSpace(custom))
             {
                 Log.Write("更新源：" + custom);
                 IReleaseSource only = Directory.Exists(custom) ? new DirectoryReleaseSource(custom!) { Beta = settings.Beta } : new HttpReleaseSource(http, custom!) { Beta = settings.Beta };
-                return new FallbackSource(new MultiSource(new[] { new KeyValuePair<string, IReleaseSource>("自定义", only) }));
+                return new MultiSource(new[] { new KeyValuePair<string, IReleaseSource>("自定义", only) });
             }
             // 选了抢先测试版：每条线路的“最新”同时看 download/beta/ 指针，测试版更新时才用
             var github = HttpReleaseSource.GitHub(http, "tamikip", "erdtree-tower"); github.Beta = settings.Beta;
             var lines = new List<KeyValuePair<string, IReleaseSource>> { new KeyValuePair<string, IReleaseSource>("GitHub", github) };
             if (mirror != null)
                 lines.Insert(settings.Route == HostSettings.GitHubFirst ? 1 : 0, new KeyValuePair<string, IReleaseSource>("Cloudflare", new HttpReleaseSource(http, mirror) { Beta = settings.Beta }));
-            return new FallbackSource(new MultiSource(lines) { PreferFastest = settings.Route == HostSettings.Auto },
-                "阿里云（备用）", settings.AliyunFallback && aliyun != null ? new HttpReleaseSource(http, aliyun) { Beta = settings.Beta } : null);
+            var gitcode = HttpReleaseSource.GitCode(http, "tamikip", "erdtree-tower");
+            gitcode.Beta = settings.Beta;
+            lines.Insert(settings.Route == HostSettings.GitCodeFirst ? 0 : lines.Count,
+                new KeyValuePair<string, IReleaseSource>("GitCode", gitcode));
+            return new MultiSource(lines) { PreferFastest = settings.Route == HostSettings.Auto };
         }
 
         /// <summary>sources.json 里的国内镜像地址，只接受 https；没配或写错返回 null（只用 GitHub）</summary>
@@ -212,15 +213,6 @@ namespace Tower.Launcher
                     break;
                 case "autoCheck": settings.AutoCheck = value.ValueKind == JsonValueKind.True; break;
                 case "closeExit": settings.CloseExit = value.ValueKind == JsonValueKind.True; break;
-                case "aliyunFallback":
-                    var enableAliyun = value.ValueKind == JsonValueKind.True;
-                    if (enableAliyun && !settings.AliyunFallback && MessageBox.Show(form,
-                        LauncherLanguage.Pick("请尽量不要开启阿里云备用节点，除非 Cloudflare 和 GitHub 下载均失败。\n\n开启后，仅在主线路失败时尝试阿里云，不参与自动测速。仍要开启吗？", "請儘量不要開啟阿里雲備用節點，除非 Cloudflare 和 GitHub 下載均失敗。\n\n開啟後，僅在主線路失敗時嘗試阿里雲，不參與自動測速。仍要開啟嗎？", "Enable Aliyun only if both Cloudflare and GitHub downloads fail. It is a fallback and does not participate in automatic speed testing. Enable it?"),
-                        LauncherLanguage.Pick("开启阿里云备用节点", "開啟阿里雲備用節點", "Enable Aliyun backup server"), MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes)
-                    { PushValues(InstallState.Load(paths.InstallDir)); return; }
-                    settings.AliyunFallback = enableAliyun;
-                    source = CreateSource();
-                    break;
                 case "channel":
                     var beta = (value.ValueKind == JsonValueKind.String ? value.GetString() : null) == "抢先测试版";
                     if (beta == settings.Beta) return;
@@ -237,7 +229,7 @@ namespace Tower.Launcher
                     return;
                 case "route":
                     var route = value.ValueKind == JsonValueKind.String ? value.GetString() : null;
-                    settings.Route = route == "GitHub" ? HostSettings.GitHubFirst : route == "Cloudflare" || route == "国内镜像" ? HostSettings.MirrorFirst : HostSettings.Auto;
+                    settings.Route = route == "GitCode" ? HostSettings.GitCodeFirst : route == "GitHub" ? HostSettings.GitHubFirst : route == "Cloudflare" || route == "国内镜像" ? HostSettings.MirrorFirst : HostSettings.Auto;
                     source = CreateSource();
                     break;
                 default: return;
@@ -490,8 +482,7 @@ namespace Tower.Launcher
                 ["mode"] = settings.Mode == HostSettings.Seamless ? "无缝联机" : "单人",
                 ["network"] = NetworkProfile.Label(settings.Network),
                 ["loader"] = settings.Loader,
-                ["route"] = settings.Route == HostSettings.GitHubFirst ? "GitHub" : settings.Route == HostSettings.MirrorFirst ? "Cloudflare" : "自动",
-                ["aliyunFallback"] = settings.AliyunFallback,
+                ["route"] = settings.Route == HostSettings.GitCodeFirst ? "GitCode" : settings.Route == HostSettings.GitHubFirst ? "GitHub" : settings.Route == HostSettings.MirrorFirst ? "Cloudflare" : "自动",
                 ["channel"] = settings.Beta ? "抢先测试版" : "正式版",
                 ["mirrorInfo"] = mirror == null ? "未配置（只从 GitHub 更新）" : new Uri(mirror).Host,
                 ["autoCheck"] = settings.AutoCheck,
