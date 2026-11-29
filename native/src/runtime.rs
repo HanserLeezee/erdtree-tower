@@ -6253,6 +6253,8 @@ fn request_travel_with(
     state.combat_scene=None;
     super::native_talk::set_flag(super::travel::RESET_REQUEST,false)?;
     super::native_talk::set_flag(super::travel::RESET_CLEARED,false)?;
+    // Combat arenas share the service-room exit flag with the portal visual event.
+    super::native_talk::set_flag(45020993,false)?;
     super::native_talk::set_flag(45020970, false)?;
     super::native_talk::set_flag(45020971, false)?;
     super::native_talk::set_flag(45020972, false)?;
@@ -6279,7 +6281,6 @@ fn request_travel_with(
     ));
     if reuse {
         super::native_talk::set_flag(super::enemies::MAP_COMBAT_FLAG,false)?;
-        super::native_talk::set_flag(45020993,false)?;
         for entity in previous_entities {super::enemies::request_map_entity(entity,false)?;}
         if let Some(pending)=state.pending.take(){retire_group(&pending,world);}
         let player=world.main_player.as_mut().ok_or("角色未就绪")?;
