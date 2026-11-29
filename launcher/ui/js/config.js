@@ -326,6 +326,8 @@ window.HOYO_CONFIG = {
             title: '模组文件',
             rows: [
               { type: 'switch', key: 'autoCheck', label: '启动时自动检查更新', value: true },
+              { type: 'seg', key: 'channel', label: '更新通道', hint: '抢先测试版更早拿到新内容，但 bug 多，可能闪退或损坏旅程进度；联机全队需同一版本。没有更新的测试版时自动跟随正式版',
+                value: '正式版', options: ['正式版', '抢先测试版'] },
               { type: 'seg', key: 'route', label: '下载线路', hint: '自动检测可用线路，同版本优先响应较快的线路；下载失败自动切换',
                 value: '自动', options: ['自动', 'Cloudflare', 'GitHub'] },
               { type: 'switch', key: 'aliyunFallback', label: '启用阿里云备用节点', hint: '尽量不要开启，除非下载失败；仅在 Cloudflare 和 GitHub 均失败时使用', value: false },

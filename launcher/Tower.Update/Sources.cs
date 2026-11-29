@@ -41,11 +41,31 @@ namespace Tower.Update
 
         public static HttpReleaseSource GitHub(HttpClient http, string owner, string repo) => new HttpReleaseSource(http, $"https://github.com/{owner}/{repo}/releases");
 
+        /// <summary>选了抢先测试版：最新清单同时看 download/beta/ 指针，比正式版新才用</summary>
+        public bool Beta { get; set; }
+
         public async Task<ReleaseManifest> LatestAsync(CancellationToken cancel)
         {
-            using var response = await SendAsync($"{baseUrl}/latest/download/{ReleaseManifest.FileName}", null, cancel).ConfigureAwait(false);
-            EnsureSuccess(response, "发布页上的更新清单");
-            return ReleaseManifest.Parse(await ReadBodyAsync(response, c => c.ReadAsStringAsync(), cancel).ConfigureAwait(false));
+            ReleaseManifest stable;
+            using (var response = await SendAsync($"{baseUrl}/latest/download/{ReleaseManifest.FileName}", null, cancel).ConfigureAwait(false))
+            {
+                EnsureSuccess(response, "发布页上的更新清单");
+                stable = ReleaseManifest.Parse(await ReadBodyAsync(response, c => c.ReadAsStringAsync(), cancel).ConfigureAwait(false));
+            }
+            return Beta ? Channels.Pick(stable, await BetaAsync(cancel).ConfigureAwait(false)) : stable;
+        }
+
+        /// <summary>测试版指针：没有发布（404）或读取失败时当作没有，跟正式版走</summary>
+        async Task<ReleaseManifest?> BetaAsync(CancellationToken cancel)
+        {
+            try
+            {
+                using var response = await SendAsync($"{baseUrl}/download/{Channels.BetaTag}/{ReleaseManifest.FileName}", null, cancel).ConfigureAwait(false);
+                if (!response.IsSuccessStatusCode) return null;
+                return ReleaseManifest.Parse(await ReadBodyAsync(response, c => c.ReadAsStringAsync(), cancel).ConfigureAwait(false));
+            }
+            catch (OperationCanceledException) when (cancel.IsCancellationRequested) { throw; }
+            catch (Exception) { return null; }
         }
 
         public async Task<byte[]> RangeAsync(string tag, string asset, long offset, long length, CancellationToken cancel)
@@ -120,8 +140,15 @@ namespace Tower.Update
             return await Task.FromResult(VersionSwitch.Check(tag, ReleaseManifest.Parse(File.ReadAllText(Path.Combine(root, tag, ReleaseManifest.FileName)))));
         }
 
-        public Task<ReleaseManifest> LatestAsync(CancellationToken cancel) =>
-            Task.FromResult(ReleaseManifest.Parse(File.ReadAllText(Path.Combine(root, "latest", ReleaseManifest.FileName))));
+        public bool Beta { get; set; }
+
+        public Task<ReleaseManifest> LatestAsync(CancellationToken cancel)
+        {
+            var stable = ReleaseManifest.Parse(File.ReadAllText(Path.Combine(root, "latest", ReleaseManifest.FileName)));
+            var betaPath = Path.Combine(root, Channels.BetaTag, ReleaseManifest.FileName);
+            var beta = Beta && File.Exists(betaPath) ? ReleaseManifest.Parse(File.ReadAllText(betaPath)) : null;
+            return Task.FromResult(Channels.Pick(stable, beta));
+        }
 
         public Task<byte[]> RangeAsync(string tag, string asset, long offset, long length, CancellationToken cancel)
         {

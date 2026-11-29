@@ -18,6 +18,9 @@ namespace Tower.Launcher
         /// <summary>优先走哪条下载线路（另一条兜底）</summary>
         public string Route { get; set; } = Auto;
         public bool AliyunFallback { get; set; }
+        /// <summary>更新通道：stable 正式版；beta 抢先测试版（测试版比正式版新时更新到测试版）</summary>
+        public string Channel { get; set; } = Tower.Update.Channels.Stable;
+        [System.Text.Json.Serialization.JsonIgnore] public bool Beta => Channel == Tower.Update.Channels.Beta;
         public bool AutoCheck { get; set; } = true;
         public bool CloseExit { get; set; }
         public string LauncherLanguage { get; set; } = "自动 / Auto";
@@ -33,6 +36,7 @@ namespace Tower.Launcher
                     settings.Network = NetworkProfile.Normalize(settings.Network);
                     if (settings.Loader != Yafsml) settings.Loader = Me3;
                     if (settings.Route != GitHubFirst && settings.Route != MirrorFirst) settings.Route = Auto;
+                    if (settings.Channel != Tower.Update.Channels.Beta) settings.Channel = Tower.Update.Channels.Stable;
                     settings.WindowSize = LauncherWindowSize.Normalize(settings.WindowSize);
                     return settings;
                 }

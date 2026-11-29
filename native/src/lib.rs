@@ -193,6 +193,14 @@ enum SupportedVersion {
     Build272,
 }
 
+/// eldenring.exe 的文件版本与语言（写进日志，方便确认是哪个区域 / 修订的程序）
+fn exe_version(mapping:&pelite::pe64::PeView)->String {
+    use pelite::pe64::Pe;
+    let Some(info)=mapping.resources().ok().and_then(|r|r.version_info().ok()) else{return "version unknown".into();};
+    let version=info.fixed().map(|f|{let v=f.dwProductVersion;format!("{}.{}.{}.{}",v.Major,v.Minor,v.Patch,v.Build)}).unwrap_or_else(||"?".into());
+    let language=info.translation().first().map(|l|l.lang_id&0x03ff);
+    format!("file version {version}, language {}",match language {Some(0x09)=>"English (international)".to_string(),Some(0x11)=>"Japanese".to_string(),Some(l)=>format!("{l:#x}"),None=>"unknown".into()})
+}
 impl GameVersion for SupportedVersion {
     const NAME: &'static str = "elden ring";
     fn from_lang_version(lang: u16, version: &str) -> Option<Self> {
@@ -814,13 +822,20 @@ pub unsafe extern "system" fn DllMain(module: HINSTANCE, reason: u32, _: *mut c_
             log("Initialization stopped: executable mapping unavailable");
             return;
         };
-        match SupportedVersion::detect(&mapping) {
-            Ok(version) => log(format!("Detected game version: {version:?}")),
+        let exe=exe_version(&mapping);
+        // 2.7.2.x 里只有国际版 2.7.2.0 有函数地址表（vendor/fromsoftware-rs 的 rva.rs）；其他区域 / 小修订 exe 在等待游戏系统初始化时
+        // 取地址表会 panic，初始化线程悄悄停掉，塔一项都没装上，游戏照原版流程把人放进礼拜堂。这类 exe 改为明确停下并在画面上说明
+        let unsupported=match SupportedVersion::detect(&mapping) {
+            Ok(SupportedVersion::Build272) => {
+                log(format!("Initialization stopped: game executable {exe} has no address table (only the international 2.7.2.0 build is supported); the game would otherwise start in the Chapel of Anticipation without the tower"));
+                true
+            }
+            Ok(version) => {log(format!("Detected game version: {version:?} ({exe})"));false},
             Err(error) => {
-                log(format!("Initialization stopped: {error}"));
+                log(format!("Initialization stopped: {error} ({exe})"));
                 return;
             }
-        }
+        };
         if seamless_probe::enabled(std::env::var("ERDTREE_TOWER_SEAMLESS_PROBE").ok().as_deref()) {
             log("Read-only Seamless probe: tower runtime, hooks, resets and item writes are disabled");
             if let Err(error)=wait_for_system_init(&program,Duration::from_secs(60)){log(format!("Probe initialization failed: {error}"));return;}
@@ -844,6 +859,11 @@ pub unsafe extern "system" fn DllMain(module: HINSTANCE, reason: u32, _: *mut c_
                 error=>{log(format!("Hook initialization failed: {error:?}"));return;}
             }
         } else if !install_dx12(address) {return;}
+        if unsupported {
+            // 界面已经装好：在画面上说明原因，不再安装任何游戏逻辑
+            run_screen::party_notice(format!("当前游戏程序版本（{exe}）暂不支持，爬塔模组没有加载，所以会直接进入原版的礼拜堂。\n\n爬塔目前只支持 Steam 国际版 1.17.2（文件版本 2.7.2.0）。请在 Steam 里「验证游戏文件的完整性」，并确认没有使用日区、修改版或其他小修订的 eldenring.exe，然后重启启动器。"));
+            return;
+        }
         log("Renderer selected; waiting for game systems");
         if render_diagnostics::enabled() {
             log("Render-only diagnostic: tower gameplay callbacks and character resets disabled; remain at title screen");

@@ -79,14 +79,16 @@ namespace Tower.Launcher
             if (!string.IsNullOrWhiteSpace(custom))
             {
                 Log.Write("更新源：" + custom);
-                IReleaseSource only = Directory.Exists(custom) ? new DirectoryReleaseSource(custom!) : new HttpReleaseSource(http, custom!);
+                IReleaseSource only = Directory.Exists(custom) ? new DirectoryReleaseSource(custom!) { Beta = settings.Beta } : new HttpReleaseSource(http, custom!) { Beta = settings.Beta };
                 return new FallbackSource(new MultiSource(new[] { new KeyValuePair<string, IReleaseSource>("自定义", only) }));
             }
-            var lines = new List<KeyValuePair<string, IReleaseSource>> { new KeyValuePair<string, IReleaseSource>("GitHub", HttpReleaseSource.GitHub(http, "tamikip", "erdtree-tower")) };
+            // 选了抢先测试版：每条线路的“最新”同时看 download/beta/ 指针，测试版更新时才用
+            var github = HttpReleaseSource.GitHub(http, "tamikip", "erdtree-tower"); github.Beta = settings.Beta;
+            var lines = new List<KeyValuePair<string, IReleaseSource>> { new KeyValuePair<string, IReleaseSource>("GitHub", github) };
             if (mirror != null)
-                lines.Insert(settings.Route == HostSettings.GitHubFirst ? 1 : 0, new KeyValuePair<string, IReleaseSource>("Cloudflare", new HttpReleaseSource(http, mirror)));
+                lines.Insert(settings.Route == HostSettings.GitHubFirst ? 1 : 0, new KeyValuePair<string, IReleaseSource>("Cloudflare", new HttpReleaseSource(http, mirror) { Beta = settings.Beta }));
             return new FallbackSource(new MultiSource(lines) { PreferFastest = settings.Route == HostSettings.Auto },
-                "阿里云（备用）", settings.AliyunFallback && aliyun != null ? new HttpReleaseSource(http, aliyun) : null);
+                "阿里云（备用）", settings.AliyunFallback && aliyun != null ? new HttpReleaseSource(http, aliyun) { Beta = settings.Beta } : null);
         }
 
         /// <summary>sources.json 里的国内镜像地址，只接受 https；没配或写错返回 null（只用 GitHub）</summary>
@@ -219,6 +221,20 @@ namespace Tower.Launcher
                     settings.AliyunFallback = enableAliyun;
                     source = CreateSource();
                     break;
+                case "channel":
+                    var beta = (value.ValueKind == JsonValueKind.String ? value.GetString() : null) == "抢先测试版";
+                    if (beta == settings.Beta) return;
+                    if (beta && MessageBox.Show(form,
+                        LauncherLanguage.Pick("抢先测试版会比正式版更早拿到新内容，但 bug 较多，可能闪退、卡关或损坏旅程进度。\n\n· 请先备份存档；\n· 联机时全队需要使用同一个版本；\n· 遇到问题请附上日志反馈。\n\n切换后点「检查更新」即可更新到测试版。确定切换到抢先测试版吗？",
+                            "搶先測試版會比正式版更早拿到新內容，但 bug 較多，可能閃退、卡關或損壞旅程進度。\n\n· 請先備份存檔；\n· 聯機時全隊需要使用同一個版本；\n· 遇到問題請附上日誌回饋。\n\n切換後點「檢查更新」即可更新到測試版。確定切換到搶先測試版嗎？",
+                            "The early-access beta gets new content before the stable release but has more bugs: crashes, soft locks or broken journey progress are possible.\n\n· Back up your saves first.\n· Everyone in a co-op party must use the same version.\n· Please attach logs when reporting problems.\n\nAfter switching, click Check for updates to get the beta. Switch to the early-access beta?"),
+                        LauncherLanguage.Pick("切换到抢先测试版", "切換到搶先測試版", "Switch to early-access beta"), MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes)
+                    { PushValues(InstallState.Load(paths.InstallDir)); return; }
+                    settings.Channel = beta ? Channels.Beta : Channels.Stable;
+                    settings.Save(paths.SettingsFile);
+                    source = CreateSource();
+                    if (beta) _ = CheckAsync(true); else _ = OfferStableAsync();
+                    return;
                 case "route":
                     var route = value.ValueKind == JsonValueKind.String ? value.GetString() : null;
                     settings.Route = route == "GitHub" ? HostSettings.GitHubFirst : route == "Cloudflare" || route == "国内镜像" ? HostSettings.MirrorFirst : HostSettings.Auto;
@@ -406,6 +422,7 @@ namespace Tower.Launcher
                     else Toast("没找到无缝联机的配置文件 ersc_settings.ini", "warn");
                     break;
                 case "checkUpdate": _ = CheckAsync(true); break;
+                case "switchStable": _ = SwitchToStableAsync(); break;
                 case "verify": _ = UpdateAsync(true); break;
                 case "repairMapSave": RepairMapSave(); break;
                 case "chooseGameDir": ChooseGameDir(); break;
@@ -475,6 +492,7 @@ namespace Tower.Launcher
                 ["loader"] = settings.Loader,
                 ["route"] = settings.Route == HostSettings.GitHubFirst ? "GitHub" : settings.Route == HostSettings.MirrorFirst ? "Cloudflare" : "自动",
                 ["aliyunFallback"] = settings.AliyunFallback,
+                ["channel"] = settings.Beta ? "抢先测试版" : "正式版",
                 ["mirrorInfo"] = mirror == null ? "未配置（只从 GitHub 更新）" : new Uri(mirror).Host,
                 ["autoCheck"] = settings.AutoCheck,
                 ["closeExit"] = settings.CloseExit,
@@ -514,8 +532,8 @@ namespace Tower.Launcher
 
         bool IsInstalled(InstallState? state) => state != null || File.Exists(Path.Combine(paths.InstallDir, "Start-Tower.ps1"));
 
-        static string Label(ReleaseManifest release) => release.UpdateKind == "launcher" && release.LauncherVersion.Length > 0
-            ? "启动器 " + release.LauncherVersion : Versions.PlayerLabel(release.DisplayVersion);
+        static string Label(ReleaseManifest release) => (release.UpdateKind == "launcher" && release.LauncherVersion.Length > 0
+            ? "启动器 " + release.LauncherVersion : Versions.PlayerLabel(release.DisplayVersion)) + (release.Beta ? " 抢先测试版" : "");
 
         static string LauncherVersionLabel(InstallState? state)
         {
@@ -523,10 +541,36 @@ namespace Tower.Launcher
             return !string.IsNullOrEmpty(state?.LauncherVersion) && state!.LauncherVersion != current
                 ? current + "（已安装 " + state.LauncherVersion + "，重启生效）" : current;
         }
-        static string Label(InstallState state) => Versions.PlayerLabel(state.DisplayVersion);
+        static string Label(InstallState state) => Versions.PlayerLabel(state.DisplayVersion) + (state.Channel == Channels.Beta ? " 抢先测试版" : "");
         string PackageVersion(InstallState? state) => state != null ? Label(state) : IsInstalled(state) ? "开发版（未发布）" : "未安装";
 
         // ---------------- 检查与安装更新 ----------------
+
+        /// <summary>从抢先测试版切回正式版：装的测试版比正式版新时提示回退（走切换版本流程，保留启动器与存档，会先确认）</summary>
+        async Task OfferStableAsync()
+        {
+            try
+            {
+                var state = InstallState.Load(paths.InstallDir);
+                var stable = await source.LatestAsync(CancellationToken.None);
+                latest = stable; PushStatus();
+                if (state != null && state.Channel == Channels.Beta && state.Version > stable.Version)
+                    Toast($"已切回正式版通道。当前装的是测试版 {Label(state)}，比正式版 {Label(stable)} 新；需要的话可以退回正式版", "info", 0, "退回正式版", "switchStable");
+                else Toast("已切回正式版通道", "success");
+            }
+            catch (Exception e) { Log.Write("切回正式版通道时检查失败：" + e); Toast("已切回正式版通道；检查正式版失败：" + Describe(e), "warn", 6000); }
+        }
+
+        async Task SwitchToStableAsync()
+        {
+            try
+            {
+                var stable = await source.LatestAsync(CancellationToken.None);
+                if (stable.Beta) { Toast("请先在设置里把更新通道改回正式版", "warn"); return; }
+                await UpdateAsync(false, stable.Tag);
+            }
+            catch (Exception e) { Log.Write("退回正式版失败：" + e); Toast("退回正式版失败：" + Describe(e), "error", 6000); }
+        }
 
         async Task CheckAsync(bool user)
         {

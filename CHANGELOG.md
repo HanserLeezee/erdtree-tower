@@ -1,5 +1,28 @@
 # 更新记录
 
+## 2026-11-29 非国际版 2.7.2.x 游戏程序直接进入礼拜堂
+
+- **原因**：11-23 起模组的版本检查放行所有 2.7.2.x（记为 `Build272`，原意是兼容日区 2.7.2.1），但底层 `fromsoftware-rs` 只有国际版 2.7.2.0 的函数地址表。其他区域 / 小修订的 exe 在等待游戏系统初始化时取地址表就 panic，初始化线程悄悄停掉：日志停在 `ADAPTATION pre-HP filter ready`，之后只有 `HEALTH … task_stalled=true`，塔的大赐福、房间都没装上，游戏照原版流程把人放进礼拜堂。
+- **明确停下并说明**（`native/src/lib.rs`、`native/Cargo.toml`）：识别到这类 exe 时只装界面，在画面上提示「当前游戏程序版本暂不支持……请在 Steam 验证游戏文件」，不再装任何游戏逻辑；日志 `Initialization stopped: game executable file version …, language …` 记下具体文件版本与语言，正常启动时 `Detected game version` 也带上这两项。
+- **启动前检查**（`distribution/Launch-Tower.ps1`、`Launch-Preview.ps1`）：只放行文件版本 2.7.2.0，T003 提示改为「只支持 Steam 国际版 1.17.2（2.7.2.0）」；原来写的「含 2.7.2.1」不准确。日区 2.7.2.0 文件版本相同、脚本拦不住，由游戏内提示说明。脚本改动发版时需要重新签名。
+- 要支持其他区域 / 修订版本，需要拿到对应的 eldenring.exe 补地址表。
+
+## 2026-11-29 启动器：抢先测试版通道
+
+- **设置 → 更新 → 更新通道：正式版 / 抢先测试版**（`launcher/ui/js/config.js`、`launcher/ui/js/launcher-en.js`、`launcher/Tower.Launcher/HostSettings.cs`、`launcher/Tower.Launcher/TowerHost.cs`）：选测试版时先弹出提醒（bug 多、先备份存档、联机全队同版本），然后检查更新。测试版玩家检查更新时同时看正式版与测试版，测试版更新才装测试版，没有更新的测试版时跟随正式版；版本号旁显示「抢先测试版」。切回正式版时，如果装的测试版比正式版新，提示「退回正式版」，走已有的切换版本流程（保留启动器与存档，先确认）。
+- **更新库**（`launcher/Tower.Update/Manifest.cs`、`Sources.cs`、`Updater.cs`、`VersionSwitch.cs`）：清单与安装记录新增可选字段 `channel`（空为正式版、`beta` 为测试版，旧启动器忽略）；镜像、GitHub、阿里云、本地目录四种来源都支持测试版指针 `download/beta/tower-release.json`，读不到时按没有测试版处理。新增 `BetaChannelTests`（正式版玩家看不到测试版、测试版玩家拿到更新的测试版并在正式版追上后回到正式版、安装记录带上通道、拒绝未知通道）；启动器全部 166 个测试通过，Linux 上可编译。
+- **发版**（`distribution/package.py --beta`、`release_pack.py`、`upload_r2.py --phase beta`、`distribution/R2-MIRROR.md`）：测试版只发布到 `download/beta/` 指针，不动 `latest`；步骤见 R2-MIRROR.md。
+
+## 2026-11-29 营地小红帽菜单分级、描述改写
+
+- **补瓶进二级菜单**（`native/src/native_talk.rs`）：一级菜单改为「补充圣杯瓶 / 升级骨灰 / 复活骨灰 / 离开」；选「补充圣杯瓶」后再选四种分配，带「返回」回到一级菜单。补瓶选项编号与规则不变（仍是一次篝火服务）。
+- **描述**（`scene-builder/RecoveryText.cs`、`examples/event_dialog_text.rs`、`localization/events-en.json`）：「补瓶：红瓶 +2、蓝瓶 +1」等改为「补 2 瓶红瓶、1 瓶蓝瓶」「补 1 瓶红瓶、2 瓶蓝瓶」「补 3 瓶红瓶」「补 3 瓶蓝瓶」；「调灵：用强化石提升骨灰等级」改为「升级骨灰」；「复活骨灰（本局当前等级 +1）」改为「复活骨灰」（菜单项不带括号）；新增「补充圣杯瓶」（30001005）与「返回」（30001006）。英文同步。
+- 游戏菜单文字需在 Windows 上重新生成文本包（`RecoveryText` 所在的文本更新与 `event_dialog_text` 输出）后才显示新描述；没更新文本时新的两项会显示为空。
+
+## 2026-11-29 奖励卡说明一行就被截断
+
+- **说明放不下时先缩字号再截断**（`native/src/reward_ui.rs`）：反馈三选一卡片（如杜鹃骑士的骨灰）的说明只显示一行就加了“…”，下面明明还有空位。说明本来按卡片空间自动换行、放不下才在最后一行截断；按设计尺寸应能放三行左右，实机却只算出一行，原因还没在本机复现。现在先依次把说明字号从 0.90 缩到 0.72，能全部放下就不截断；第一次画卡片说明时记一行 `Reward card summary layout: scale=… area=… step=… line=… lines=… font=…`，下次可据此确认是哪个尺寸偏大。
+
 ## 2026-11-29 自制骨灰误伤玩家（亚人女王等）
 
 - **原因**：自制骨灰用的是敌人模型的动作，攻击行（AtkParam_Npc）带“对象：友方”（`friendlyTarget`），弹体（Bullet）带“敌我都打”（`isHitBothTeam`）。敌人用时“友方”是别的敌人，骨灰站在玩家一边时就打到了玩家。扫描 98 种自制骨灰，51 种有这类攻击，亚人女王最多（59 个攻击行），熔岩土龙、狂龙贝勒、坠星兽物、腐烂树灵等是敌我都打的弹体。
