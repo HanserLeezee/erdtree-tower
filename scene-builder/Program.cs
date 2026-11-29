@@ -300,6 +300,7 @@ modes=modes.Append("portal-arch-patch").ToArray();
 modes=modes.Append("portal-flow-off").ToArray();
 modes=modes.Append("elite-pool-patch").ToArray();
 modes=modes.Append("elite-buff-patch").ToArray();
+modes=modes.Append("spirit-friendly-fire-patch").ToArray();
 modes=modes.Append("elite-pool-verify").ToArray();
 modes=modes.Append("boss-bar-name-test").ToArray();
 modes=modes.Append("melina-entrance-patch").ToArray();
@@ -393,6 +394,7 @@ if(args.Contains("party-boss-model-sync")){PartyBossModels.Sync(cache,output);re
 if(args.Contains("law-patch")){LawAssets.Patch(cache,output);return;}
 if(args.Contains("oath-patch")){OathAssets.Patch(cache,output);return;}
 if(args.Contains("elite-buff-patch")){EliteAssets.Append(cache,output);return;}
+if(args.Contains("spirit-friendly-fire-patch")){SpiritFriendlyFireAssets.Patch(cache,output);return;}
 if(args.Contains("ember-patch")){EmberAssets.Patch(cache,output);return;}
 if(args.Contains("class-patch")){ClassAssets.Patch(cache,output);return;}
 if(args.Contains("bout-patch")){BoutAssets.Patch(cache,output);return;}

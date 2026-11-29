@@ -1,5 +1,12 @@
 # 更新记录
 
+## 2026-11-29 自制骨灰误伤玩家（亚人女王等）
+
+- **原因**：自制骨灰用的是敌人模型的动作，攻击行（AtkParam_Npc）带“对象：友方”（`friendlyTarget`），弹体（Bullet）带“敌我都打”（`isHitBothTeam`）。敌人用时“友方”是别的敌人，骨灰站在玩家一边时就打到了玩家。扫描 98 种自制骨灰，51 种有这类攻击，亚人女王最多（59 个攻击行），熔岩土龙、狂龙贝勒、坠星兽物、腐烂树灵等是敌我都打的弹体。
+- **修复**（新增 `scene-builder spirit-friendly-fire-patch`，`scene-builder/SpiritFriendlyFireAssets.cs`，Linux 可运行；`scene-assets/regulation.bin`）：从每只自制骨灰的全部行为出发，沿弹体的命中 / 间隔生成链走完，关掉 79 个有伤害或挂特效的攻击行的 `friendlyTarget`、138 个弹体的 `isHitBothTeam`；既没伤害也没特效的“友方”攻击行不影响人，保留。只改这两个字段，其余参数逐字节不变，可重复运行。
+- **副作用**：这些攻击行与弹体与同模型的敌人（含 Boss）共用，敌人版本的范围攻击也不再伤到它自己的同伴；打玩家不变。
+- 待实测：亚人女王等骨灰放魔法 / 范围攻击时不再伤到自己和队友。
+
 ## 2026-11-29 队友名牌上的称号不显示
 
 - **改名牌的时机挪到界面绘制前**（`native/src/name_tags.rs`、`native/src/runtime.rs`、`native/src/lib.rs`）：称号原先在角色物理更新之后（ChrIns_PostPhysics）写进原版友方名牌，但游戏之后在菜单 / HUD 阶段会用原名重新填一遍名牌数据，所以称号一直显示不出来。现在运行时只整理全队称号，改写放进单独的任务 GameFlowStep_Post（菜单阶段之后、ScaleformStep 画界面之前）。每个称号名牌第一次写上时记 `Name tag title applied: 称号·名字`，实测时可据此确认。称号只显示在联机队友的名牌上（游戏不显示自己的名牌）。
