@@ -532,6 +532,12 @@ fn migrate_shop_spells(run:&Run,stock:&mut [Stock]) {
         if affix_spell(run,visit,slot,item){item.price=final_price(run,weapon_price(super::reward_ui::item_quality(0x40000000|item.id as u32)));}
     }
 }
+/// 已经拿到过的魔法 / 祷告（不论前缀）在商店里标为售罄
+fn withdraw_owned_spells(stock:&mut [Stock],run:&Run) {
+    for item in stock.iter_mut().filter(|item|is_spell(item)) {
+        if erdtree_tower::spell_affixes::owned(run,0x40000000|item.id as u32){item.quantity=0;}
+    }
+}
 fn withdraw_owned_ruby(stock:&mut [Stock],run:&Run) {
     for item in stock.iter_mut().filter(|item|item.kind==2) {
         if erdtree_tower::talismans::owned_family(run,0x20000000|item.id as u32){item.quantity=0;}
@@ -653,6 +659,7 @@ pub fn prepare(run: &Run, node: usize, refresh: bool, data:&mut PlayerGameData) 
     withdraw_goods(&mut stock);
     withdraw_owned_whetblades(&mut stock,run);
     withdraw_owned_ruby(&mut stock,run);
+    withdraw_owned_spells(&mut stock,run);
     refresh_special_prices(&mut stock,run);
     if stock.len()>MAX_STOCK as usize {return Err("商店货单数量与原生商品槽位不符".into());}
     for i in 0..MAX_STOCK {

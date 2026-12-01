@@ -2000,6 +2000,7 @@ fn tick_locked() {
     // 内置死亡不掉卢恩（祭品树枝的效果常驻）、清理南瓜头遗留旗帜摆件参数、修正山妖骨灰 AI 参数，并兜底抑制龙王平台原版 c4520 游离苏醒
     super::enemies::disable_lingering_props();
     super::spirits::repair_custom_spirit_ai();
+    super::spirits::mimic::install();
     super::enemies::suppress_stray_dragonlord(world);
     if let Some(player)=world.main_player.as_mut().filter(|_|!game.warp_requested) {super::keep_runes::tick(&mut player.chr_ins);}
     if RECOVER.swap(false,std::sync::atomic::Ordering::Relaxed) {
@@ -2852,8 +2853,11 @@ fn tick_locked() {
             run.flasks = count;run.flask_blue = Some(blue);
             run.physick_empty=super::physick::empty(player_data);
             if !matches!(run.phase,Phase::Reward{..}) {
-                // 磨刀石等是重要物品：无缝联机下 items() 读不到，改按背包的全部列表找
-                for item in super::loot::bag_items(player_data).into_iter().filter(|i|i.category()==eldenring::cs::ItemCategory::Goods&&erdtree_tower::rewards::progression_good(0x40000000|i.param_id())) {
+                // 磨刀石等是重要物品：无缝联机下 items() 读不到，改按背包的全部列表找；
+                // 魔法 / 祷告也记上（商店、宝箱拿到的也算），同一个法术拿到后不再以别的前缀出现
+                let class=run.class;
+                let spell=|id:u32|erdtree_tower::spell_affixes::supported(id)&&erdtree_tower::rewards::lookup(id).is_some_and(|i|i.kind.allowed(class));
+                for item in super::loot::bag_items(player_data).into_iter().filter(|i|i.category()==eldenring::cs::ItemCategory::Goods&&(erdtree_tower::rewards::progression_good(0x40000000|i.param_id())||spell(0x40000000|i.param_id()))) {
                     let id=0x40000000|item.param_id();
                     if !run.claimed_items.contains(&id){run.claimed_items.push(id);}
                 }
@@ -4521,7 +4525,7 @@ fn tick_chest_award(state:&mut Runtime,world:&mut WorldChrMan,room:&mut super::r
     let data=unsafe {world.main_player.as_mut().ok_or("角色尚未加载")?.player_game_data.as_mut()};
     let receipt=if let Some(receipt)=Receipt::load(&path)? {receipt}else {
         let tools=loot::casting_tools(data);
-        let item=loot::chest_choice_for_run(run,room.node,|id|loot::count(data,id)>0||!erdtree_tower::rewards::castable(id,tools))?;
+        let item=loot::chest_choice_for_run(run,room.node,|id|loot::count(data,id)>0||erdtree_tower::spell_affixes::owned(run,id)||!erdtree_tower::rewards::castable(id,tools))?;
         Receipt::begin(&path,item.id as u32,loot::count(data,item.id as u32))?
     };
     if receipt.needs_grant(loot::count(data,receipt.item)) {super::items::give_reward(data,receipt.item)?;}
